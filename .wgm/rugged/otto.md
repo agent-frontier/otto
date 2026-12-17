@@ -95,3 +95,10 @@ Quick-track plan review, inline rubric. B2A and C1D do not change the native roa
 confirmed the small side profile, three windows and two wheels. Existing tests cover both palettes, 41/80-column
 layouts and 30/39/40-column text fallbacks. The change removes a drawing row, not session information.
 Direct diff review was used under host small-diff rules rather than delegated review.
+
+**C1D review verdict: RUGGED.** All 137 policy/retry/documentation checks, repository pyflakes and the Python 3.9
+stdlib import gate passed. The diagnostic regressions failed on the preceding code. The actual `serve` encoder,
+child-process bridge, provider and user-facing error formatter distinguish local policy blocks from remote 403s.
+The SDK/policy input is fake; no live-service recovery is claimed. Private setting values do not cross the pipe,
+the request is not retried, no command executes and existing mid-turn policy stops remain covered.
+Direct scope/spec/code review replaced delegated reviewers under host small-diff rules.

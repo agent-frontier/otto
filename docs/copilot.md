@@ -100,6 +100,20 @@ Custom `api_base`, gateways, alternative `auth` modes, `request_extra`, and `max
 BYOK/proxy environment overrides are removed from the adapter process rather than silently changing the connection.
 If you need a provider's raw API controls, use Otto's existing direct providers instead.
 
+## If Otto blocks the connection locally
+
+This is Otto's safety check, not necessarily an HTTP rejection from GitHub. The error names the blocking condition,
+never policy values or private setting names:
+
+- `managedKeys` or `bypassPermissionsDisabled`: Use an approved Copilot client; ask your administrator which
+  clients and settings are permitted.
+- `failClosed`, `policyHelperFailure` or `sandboxEnabledByUndeterminedPolicy`: Check policy resolution and
+  network access in an approved client before retrying Otto.
+- Policy snapshot unavailable: Otto cannot verify the policy. Check the approved client first;
+  do not disable policy fetching.
+
+Changing the model does not resolve a policy block. Otto also stops if policy becomes restrictive during a turn.
+
 ## Context limits
 
 The model catalog may advertise a larger window than the active Copilot tier. Otto uses the SDK's reported

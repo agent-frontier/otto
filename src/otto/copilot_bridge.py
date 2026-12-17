@@ -56,12 +56,27 @@ def history(items: list[dict]) -> list[dict]:
 
 def check_policy(snapshot: Any) -> None:
     data = snapshot if isinstance(snapshot, dict) else snapshot.to_dict() if snapshot is not None else None
-    if (not data or data.get("failClosed", True) or data.get("managedKeys")
-            or data.get("bypassPermissionsDisabled") or data.get("policyHelperFailure")
-            or data.get("sandboxEnabledByUndeterminedPolicy")):
-        raise CopilotError("This Copilot connection has managed settings or unresolved policy. "
-                           "Otto's external tool loop cannot enforce those controls; use an approved "
-                           "Copilot client instead.", 403)
+    if not data:
+        reasons = ["policy snapshot unavailable"]
+    else:
+        checks = (
+            (data.get("failClosed", True), "policy resolution is incomplete (failClosed)"),
+            (data.get("managedKeys"), "managed settings are present (managedKeys)"),
+            (data.get("bypassPermissionsDisabled"), "permission bypass is disabled (bypassPermissionsDisabled)"),
+            (data.get("policyHelperFailure"), "policy helper failed (policyHelperFailure)"),
+            (data.get("sandboxEnabledByUndeterminedPolicy"),
+             "sandbox requirements are unresolved (sandboxEnabledByUndeterminedPolicy)"),
+        )
+        reasons = [reason for blocked, reason in checks if blocked]
+    if reasons:
+        recovery = "Use an approved Copilot client."
+        if data and (data.get("managedKeys") or data.get("bypassPermissionsDisabled")):
+            recovery += " Ask your administrator which Copilot clients and settings are permitted."
+        else:
+            recovery += " Check policy resolution and network access there before retrying Otto."
+        raise CopilotError("Otto blocked this Copilot connection locally: " + "; ".join(reasons) + ". "
+                           "Otto's external tool loop cannot enforce managed settings or unresolved policy. "
+                           + recovery, 403, code="copilot_policy_blocked")
 
 
 class Turn:
@@ -319,7 +334,7 @@ async def serve(emit: Callable[[dict], Any]) -> None:
                         raise CopilotError("Unknown Copilot adapter operation.")
                 emit({"result": result})
             except CopilotError as exc:
-                emit({"error": str(exc), "status": exc.status})
+                emit({"error": str(exc), "status": exc.status, "code": exc.code})
             except Exception:
                 emit({"error": "The Copilot SDK could not complete this operation. Check its runtime installation, "
                       "sign-in, model access and network; see docs/copilot.md.", "status": 400})

@@ -1239,6 +1239,8 @@ class Agent:
         env = _providers.key_env(self.cfg, self.provider)
         retried = f", still after retrying for {exc.retried_s:.0f}s" if exc.retried_s else ""
         status = exc.status
+        if self.provider.name == _providers.COPILOT and exc.code == "copilot_policy_blocked":
+            return detail
         if status == 0:
             return f"No answer from {host}{retried}: {detail}"
         if status == 401 and self.provider.name == _providers.COPILOT:

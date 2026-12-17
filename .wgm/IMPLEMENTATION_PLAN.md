@@ -83,7 +83,8 @@ uv run pytest -q tests/test_web_composer.py tests/test_web_attachments.py tests/
 ### B2A - Clean up the terminal bus
 - **Objective:** I3. Replace the heavy terminal drawing with a compact side-profile bus.
 - **Files/areas:** src/otto/brand.py, tests/test_terminal.py
-- **Validation:** `uv run --no-sync pytest -q tests/test_terminal.py && uv run --no-sync pyflakes src tests .github/scripts`
+- **Validation:** `uv run --no-sync pytest -q tests/test_terminal.py`
+- **Lint:** `uv run --no-sync pyflakes src tests .github/scripts`
 - **Acceptance:** Three readable windows, two wheels, ASCII-only art and existing warm colors. Keep the model,
   folder and slogan visible at supported widths; retain the text-only fallback below the drawing threshold.
 - **Rugged plan:** RUGGED (2026-12-17 UTC, Quick inline). Render both themes and boundary widths in the
@@ -99,13 +100,21 @@ uv run pytest -q tests/test_web_composer.py tests/test_web_attachments.py tests/
 - **Objective:** Distinguish Otto's local policy refusal from a remote HTTP rejection and give safe recovery steps.
 - **Files/areas:** src/otto/copilot_bridge.py, src/otto/runtime/copilot.py, src/otto/runtime/providers.py,
   src/otto/runtime/agent.py, tests/test_copilot.py, docs/copilot.md
-- **Validation:** `uv run --no-sync pytest -q tests/test_copilot.py && uv run --no-sync pyflakes src tests .github/scripts`
+- **Validation:** `uv run --no-sync pytest -q tests/test_copilot.py tests/test_retry.py tests/test_otto_docs.py`
+- **Checks:** Repository pyflakes and the Python 3.9 stdlib runtime import command.
 - **Acceptance:** Name known blocking flags without exposing policy values or arbitrary keys. Distinguish
   managed settings, unresolved policy and unavailable snapshots. Preserve all policy checks and mid-turn stops.
   Explain that an approved client or administrator is needed; do not imply that changing models bypasses policy.
 - **Rugged plan:** RUGGED (2026-12-17 UTC, Quick inline). Offline RPC/adapter tests must show the exact
   message reaches the user without fabricated HTTP attribution, tool execution, private values or auto-retry.
-- **Status:** pending
+- **Rugged review:** RUGGED (2026-12-17 UTC, Quick inline). The real adapter pipe and provider preserve
+  the local error code, remote 403 attribution, privacy and the existing fail-closed behavior.
+- **Evidence:** Diagnostic regressions failed before the fix. All 137 selected tests, repository pyflakes
+  and Python 3.9 stdlib imports pass. The adapter demo substitutes only SDK input and makes no service calls.
+  Existing mid-turn policy-change tests still reject pending tool calls. No live Copilot recovery is claimed.
+- **Review:** Direct scope/spec/code review under host small-diff rules. Repository documentation tests
+  replace the skill's WGM-layout-only docs checker. No public model-facing surface changed.
+- **Status:** done
 
 ### B0 - Fence off the old installer, update and release destinations
 - **Objective:** I1. Start the hard cut with a small fail-closed identity check, before any native work.

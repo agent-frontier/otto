@@ -13,7 +13,7 @@ import pytest
 
 from otto import cli, connections, copilot_bridge, session, ui
 from otto.runtime import auth, copilot, providers
-from otto.runtime.agent import Agent
+from otto.runtime.agent import Agent, ModelError
 from fakes import make_session, meta, transcript
 
 
@@ -578,6 +578,72 @@ def test_tui_copilot_login_is_offered_without_changing_other_choices(monkeypatch
 def test_organization_controls_fail_closed(snapshot):
     with pytest.raises(copilot.CopilotError, match="managed settings"):
         copilot_bridge.check_policy(snapshot)
+
+
+@pytest.mark.parametrize("snapshot, reason", [
+    (None, "policy snapshot unavailable"),
+    ({}, "policy snapshot unavailable"),
+    ({"managedKeys": []}, "failClosed"),
+    ({"failClosed": True}, "failClosed"),
+    ({"failClosed": False, "managedKeys": ["private-setting"]}, "managedKeys"),
+    ({"failClosed": False, "bypassPermissionsDisabled": True}, "bypassPermissionsDisabled"),
+    ({"failClosed": False, "policyHelperFailure": "private-detail"}, "policyHelperFailure"),
+    ({"failClosed": False, "sandboxEnabledByUndeterminedPolicy": True}, "sandboxEnabledByUndeterminedPolicy"),
+])
+def test_policy_block_explains_the_reason_without_private_settings(snapshot, reason):
+    # A local safety stop must identify the blocking condition, not dump policy or blame the model.
+    with pytest.raises(copilot.CopilotError) as err:
+        copilot_bridge.check_policy(snapshot)
+    message = str(err.value)
+    assert reason in message and "locally" in message and "approved Copilot client" in message
+    assert "private-setting" not in message and "private-detail" not in message
+    assert err.value.code == "copilot_policy_blocked"
+
+
+@pytest.mark.parametrize("model", ["local", "remote"])
+def test_policy_origin_survives_the_adapter_pipe_and_provider(model, tmp_path, monkeypatch):
+    # Exercise the actual error encoder/decoder; only the SDK and its policy source are replaced.
+    monkeypatch.setattr("socket.create_connection", lambda *a, **kw: pytest.fail("Unexpected network access"))
+    seen = fake_process(monkeypatch, """
+import asyncio, json, sys
+from types import SimpleNamespace as NS
+from otto import copilot_bridge
+from otto.runtime.copilot import CopilotError
+async def status():
+    return NS(is_authenticated=True, login="fixture")
+async def stop():
+    pass
+async def call(client, sdk, request, emit):
+    if request["model"] == "local":
+        copilot_bridge.check_policy({"failClosed": False, "managedKeys": ["private-setting"]})
+    raise CopilotError("Copilot could not complete the request.", 403)
+sdk = NS()
+sys.modules["copilot"] = NS(
+    CopilotClient=lambda **kw: NS(get_auth_status=status, stop=stop),
+    RuntimeConnection=NS(for_inprocess=lambda **kw: None), rpc=sdk)
+sys.modules["copilot.rpc"] = sdk
+sys.modules["copilot._generated.rpc"] = NS(_InternalServerRpc=None)
+copilot_bridge.call = call
+asyncio.run(copilot_bridge.serve(lambda msg: print(json.dumps(msg), flush=True)))
+""")
+    h = make_session(tmp_path, providers.Copilot.api_base, provider="copilot", model=model)
+    agent = Agent(h)
+    agent.start()
+    assert agent.provider.name == providers.COPILOT
+    try:
+        with pytest.raises(ModelError) as err:
+            agent.call_model()
+        message = agent.failure_text(err.value)
+        if model == "local":
+            assert message.startswith("Otto blocked this Copilot connection locally:")
+            assert "managedKeys" in message and "administrator" in message
+            assert "HTTP" not in message and "api.githubcopilot.com" not in message
+        else:
+            assert "api.githubcopilot.com refused the request (HTTP 403)" in message
+        assert "private-setting" not in message and len(seen) == 1
+        assert not list((tmp_path / "work").iterdir())
+    finally:
+        agent.provider.close()
 
 
 @pytest.mark.parametrize("limit_first", [False, True])

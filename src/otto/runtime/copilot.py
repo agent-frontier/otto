@@ -27,9 +27,10 @@ INSTALL = ("Install Copilot support with Python 3.11+ from the Otto checkout:\n"
 
 
 class CopilotError(Exception):
-    def __init__(self, message: str, status: int = 400):
+    def __init__(self, message: str, status: int = 400, *, code: str | None = None):
         super().__init__(message)
         self.status = status
+        self.code = code
 
 
 def available() -> bool:
@@ -164,7 +165,8 @@ class Bridge:
                     if not isinstance(message, dict):
                         raise CopilotError("The Copilot adapter sent an invalid response.")
                     if "error" in message:
-                        raise CopilotError(str(message["error"]), int(message.get("status") or 400))
+                        raise CopilotError(str(message["error"]), int(message.get("status") or 400),
+                                           code=message.get("code"))
                     if "result" in message:
                         self.idle = threading.Timer(IDLE_SECONDS, self._idle_close)
                         self.idle.daemon = True

@@ -1694,7 +1694,8 @@ class Copilot(Chat):
             return result
         except copilot.CopilotError as exc:
             agent._check_cancel()
-            raise HTTPStatusError(exc.status, str(exc)) from None
+            body = json.dumps({"error": {"code": exc.code, "message": str(exc)}}) if exc.code else str(exc)
+            raise HTTPStatusError(exc.status, body) from None
         finally:
             agent._resp = None
 
