@@ -111,12 +111,12 @@ def test_the_welcome_shows_the_bus_and_falls_back_to_words(tmp_path, monkeypatch
         buf = io.StringIO()
         app.print_banner(Console(file=buf, force_terminal=False, width=width))
         lines = buf.getvalue().splitlines()
-        assert len(lines) == len(brand.MARK) and all(get_cwidth(line) <= width for line in lines)
+        assert len(lines) == max(len(brand.MARK), 6) and all(get_cwidth(line) <= width for line in lines)
         assert all(mark in line for mark, line in zip(brand.MARK, lines))
         assert "Otto  v" in lines[1] and lines[2].endswith("A goal, not a script.")
         assert "gpt-6.1-sol" in lines[4] and "sandbox" not in lines[4] and lines[5].strip()
-        assert lines[2].count("|") == lines[3].count("|") == 3  # three panes, even without color
-        assert lines[-1].count("(o)") == 2
+        assert lines[1].count("[]") == 3  # Windows and wheels stay recognizable without color.
+        assert sum(line.count("(o)") for line in lines) == 2
 
     quiet = brand.slogan(DARK)                                                   # grey and slanted: no rainbow text
     assert not quiet.spans and quiet.style.italic and quiet.style.color.triplet.hex == DARK["dim"].lower()

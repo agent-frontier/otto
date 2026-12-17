@@ -76,3 +76,22 @@ use a separate operator-controlled test tenant per claimed connector; no real cu
 
 **Highest-leverage next action:** make B0 reject upstream and unrelated installation or update targets before
 renaming the application. A working command that installs someone else's package is worse than a failed install.
+
+## Terminal bus and local policy diagnostics, 2026-12-17 UTC
+
+Quick-track plan review, inline rubric. B2A and C1D do not change the native roadmap or policy enforcement.
+
+1. **Operator/environment:** The current Python CLI user, in wide/narrow terminals and light/dark themes.
+   The Copilot adapter may have managed, unresolved or unavailable policy.
+2. **Bottleneck:** User capacity dominates: noisy art and a fabricated remote HTTP refusal obscure what happened.
+   The intrinsic boundary remains unchanged: Otto cannot enforce managed Copilot controls.
+3. **Simplify:** Smaller ASCII art; fixed, allowlisted diagnostic reasons. No new flags, dependencies or policy bypass.
+4. **Exact checks:** Run each task's validation command from the checkout. The terminal suite rejects wrapping
+   or missing text; the Copilot suite rejects leaked settings, lost policy stops or false remote attribution.
+   Recovery is the existing plain welcome, or using an approved client/asking the administrator, not an auto-retry.
+5. **Plan verdict: RUGGED.** Both slices have exact offline failure checks; no live-service success is claimed.
+
+**B2A review verdict: RUGGED.** The updated drawing passed 29 terminal tests and pyflakes. A rendered welcome
+confirmed the small side profile, three windows and two wheels. Existing tests cover both palettes, 41/80-column
+layouts and 30/39/40-column text fallbacks. The change removes a drawing row, not session information.
+Direct diff review was used under host small-diff rules rather than delegated review.

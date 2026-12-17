@@ -4,11 +4,10 @@ from __future__ import annotations
 from rich.style import Style
 from rich.text import Text
 
-MARK = ["  __________",
-        " /__________\\",
-        "|    |   |   \\",
-        "|____|___|____\\",
-        "|___________[]|",
+MARK = ["  .----------.",
+        " / [] [] [] | \\",
+        "|           | |",
+        "|___________|_|",
         "  (o)     (o)"]
 WIDTH = max(len(row) for row in MARK)
 NAME = "Otto"
@@ -16,7 +15,7 @@ SLOGAN = "A goal, not a script."
 
 
 def mark(p: dict[str, str]) -> list[Text]:
-    paint = ("s1", "s1", "s1", "s1", "s2", "text")
+    paint = ("s1", "s1", "s1", "s2", "text")
     return [Text(line.ljust(WIDTH), style=Style(color=p[ink], bold=True)) for line, ink in zip(MARK, paint)]
 
 

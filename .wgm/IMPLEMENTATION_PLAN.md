@@ -80,6 +80,33 @@ uv run pytest -q tests/test_web_composer.py tests/test_web_attachments.py tests/
 
 ## Now (priority order)
 
+### B2A - Clean up the terminal bus
+- **Objective:** I3. Replace the heavy terminal drawing with a compact side-profile bus.
+- **Files/areas:** src/otto/brand.py, tests/test_terminal.py
+- **Validation:** `uv run --no-sync pytest -q tests/test_terminal.py && uv run --no-sync pyflakes src tests .github/scripts`
+- **Acceptance:** Three readable windows, two wheels, ASCII-only art and existing warm colors. Keep the model,
+  folder and slogan visible at supported widths; retain the text-only fallback below the drawing threshold.
+- **Rugged plan:** RUGGED (2026-12-17 UTC, Quick inline). Render both themes and boundary widths in the
+  terminal suite; reject wrapping, lost session details or a missing fallback. No new terminal dependency.
+- **Rugged review:** RUGGED (2026-12-17 UTC, Quick inline). The rendered welcome stays within 41/80 columns;
+  ASCII art, both palettes, model/folder details and the 30/39/40-column text fallback pass.
+- **Evidence:** The revised window assertion failed before the drawing change; all 29 terminal tests and
+  repository pyflakes now pass. Inspected the rendered welcome and the scoped diff.
+- **Review:** Direct review under host small-diff rules; independent delegated reviews are not available here.
+- **Status:** done
+
+### C1D - Explain local Copilot policy blocks
+- **Objective:** Distinguish Otto's local policy refusal from a remote HTTP rejection and give safe recovery steps.
+- **Files/areas:** src/otto/copilot_bridge.py, src/otto/runtime/copilot.py, src/otto/runtime/providers.py,
+  src/otto/runtime/agent.py, tests/test_copilot.py, docs/copilot.md
+- **Validation:** `uv run --no-sync pytest -q tests/test_copilot.py && uv run --no-sync pyflakes src tests .github/scripts`
+- **Acceptance:** Name known blocking flags without exposing policy values or arbitrary keys. Distinguish
+  managed settings, unresolved policy and unavailable snapshots. Preserve all policy checks and mid-turn stops.
+  Explain that an approved client or administrator is needed; do not imply that changing models bypasses policy.
+- **Rugged plan:** RUGGED (2026-12-17 UTC, Quick inline). Offline RPC/adapter tests must show the exact
+  message reaches the user without fabricated HTTP attribution, tool execution, private values or auto-retry.
+- **Status:** pending
+
 ### B0 - Fence off the old installer, update and release destinations
 - **Objective:** I1. Start the hard cut with a small fail-closed identity check, before any native work.
 - **Files/areas:** install.sh, src/freehand/cli.py, desktop/, .github/workflows/, tests/
