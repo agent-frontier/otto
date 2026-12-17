@@ -69,7 +69,8 @@ contain both this version of Otto and the pinned Copilot SDK.
   checks the actual credentials when used; a cached flag is not an entitlement or quota check.
 - The SDK also supports `COPILOT_GITHUB_TOKEN`, `GH_TOKEN`, and `GITHUB_TOKEN`, with the SDK's authentication priority.
   A random GitHub token is not sufficient: use a supported OAuth token or an appropriately permissioned fine-grained
-  token. Otto's API-key saving commands are not used for this connection.
+  token. Otto's API-key saving commands are not used for this connection. Unless Copilot is already the default,
+  `GH_TOKEN` or `GITHUB_TOKEN` alone won't prevent your first saved API key from setting the default provider.
 - `otto logout copilot` removes the active runtime-managed sign-in. It does not revoke the OAuth grant on GitHub
   or remove environment/GitHub CLI credentials. Revoke authorization in GitHub **Settings → Applications → Authorized
   OAuth Apps** if needed.

@@ -556,8 +556,7 @@ class Hub:
             raise ApiError(400, "No key was given.")
         _, provider, env = KEYS[service]
         store = auth.Store()
-        from otto.runtime import copilot
-        others = store.has_login() or copilot.ready() or any(providers.api_key(v[2]) for v in KEYS.values())
+        others = session.has_provider_credentials(store)
         preset = self.preset(service) if make_default or not others else None
         store.set_api_key(env, key.strip())
         if preset is not None:

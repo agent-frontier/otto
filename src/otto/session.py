@@ -389,6 +389,15 @@ def set_default_provider(name: str, extra: dict[str, Any] | None = None) -> list
         return dropped
 
 
+def has_provider_credentials(store: auth.Store) -> bool:
+    """Whether a new API key would be the person's second credential rather than their first."""
+    from otto.runtime import copilot
+    # A general GitHub token may only be for repository work, unless Copilot is already the chosen provider.
+    selected = load_settings().get("provider") == providers.COPILOT
+    return store.has_login() or copilot.ready(include_ambient=selected) or any(
+        providers.api_key(spec["api_key_env"]) for spec in SERVICES.values() if spec.get("api_key_env"))
+
+
 def credentials_problem(cfg: dict[str, Any]) -> str | None:
     """Why a session with this config has nothing to sign its requests with, in words for the person. None when it
     has, and for any service but the two public ones: a gateway or a local server may need no key at all."""

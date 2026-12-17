@@ -70,9 +70,12 @@ def storage_notice() -> str:
             f"is kept in a file under {storage()} instead of the keychain.")
 
 
-def ready() -> bool:
-    return available() and (bool(cached_status().get("authenticated")) or any(
-        os.environ.get(k) for k in ("COPILOT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN")))
+def ready(*, include_ambient: bool = True) -> bool:
+    if not available():
+        return False
+    if cached_status().get("authenticated") or os.environ.get("COPILOT_GITHUB_TOKEN"):
+        return True
+    return include_ambient and bool(os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN"))
 
 
 class Bridge:

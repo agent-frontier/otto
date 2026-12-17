@@ -607,6 +607,23 @@ def test_adding_api_key_does_not_replace_copilot_default(monkeypatch, isolated_h
     assert other_default and session.read_settings()["provider"] == "copilot"
 
 
+@pytest.mark.parametrize("surface, variable", [("cli", "GITHUB_TOKEN"), ("web", "GH_TOKEN")])
+@pytest.mark.parametrize("selected", [False, True])
+def test_ambient_github_token_only_preserves_a_selected_copilot_default(
+        surface, variable, selected, monkeypatch, tmp_path):
+    from otto.server import Hub
+    monkeypatch.setenv(variable, "repository-only")
+    monkeypatch.setattr(providers, "api_key", lambda name: None)
+    if selected:
+        session.set_default_provider("copilot")
+    if surface == "cli":
+        cli.save_key("Anthropic", "anthropic", "ANTHROPIC_API_KEY", "fixture-only")
+    else:
+        Hub(tmp_path).save_key("anthropic", "fixture-only")
+    assert session.read_settings().get("provider") == ("copilot" if selected else "anthropic")
+    assert copilot.ready()  # Explicit Copilot requests can still use the SDK's token discovery.
+
+
 def test_idle_adapter_releases_native_runtime_memory(monkeypatch):
     from repl_driver import wait_until
     monkeypatch.setattr(copilot, "IDLE_SECONDS", 0.05)
