@@ -81,3 +81,15 @@ from a red badge alone:
 
 Compare actual job and queue timings after rollout before promising a wall-clock target. The workflow reduces
 repeated work and splits browser tests; runner availability and the slowest shard still determine elapsed time.
+
+## Homepage and wiki
+
+[Otto Pages](../.github/workflows/pages.yml) builds `docs/index.html` and the Markdown wiki with
+`make site-check`. PRs cannot deploy. On `main`, the deployment job receives only the tested static artifact.
+The publishing source in Settings → Pages must be **GitHub Actions**.
+
+To check a deployment, check out its exact commit and run `python3 scripts/pages.py smoke --expect-head`.
+The check compares the public revision and content hashes, so a cached 200 alone is not a pass.
+If a deployment is bad, revert the site change on `main`, then verify the replacement. Don't publish the
+repository root or point visitors at the local browser service. The GitHub Wiki Home needs only a
+[link to the rendered wiki](https://agent-frontier.github.io/otto/wiki/).
