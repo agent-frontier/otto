@@ -136,6 +136,38 @@ def test_update_uses_the_installer(tmp_path):
     assert cli.update_command(tmp_path, Path(otto.__file__)) is None     # this source checkout
 
 
+def test_make_update_installs_the_checkout_only_after_a_successful_pull(tmp_path, monkeypatch):
+    import shutil
+    import subprocess
+    if not shutil.which("make"):
+        pytest.skip("Make is optional")
+    shutil.copy(Path(__file__).resolve().parents[1] / "Makefile", tmp_path)
+    monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
+    git = tmp_path / "git"
+    git.write_text('#!/bin/sh\necho "$@" >> calls\nexit "$PULL_STATUS"\n')
+    git.chmod(0o755)
+    uv = tmp_path / "uv"
+    uv.write_text('#!/bin/sh\necho "$@" >> calls\n')
+    uv.chmod(0o755)
+    monkeypatch.setenv("UV", str(uv))
+    calls = tmp_path / "calls"
+
+    subprocess.run(["make", "install"], cwd=tmp_path, check=True)
+    install, = calls.read_text().splitlines()
+    assert install.startswith("tool install ") and install.endswith(" .")
+    assert "--reinstall-package agent-frontier-otto" in install
+
+    calls.unlink()
+    monkeypatch.setenv("PULL_STATUS", "0")
+    subprocess.run(["make", "update"], cwd=tmp_path, check=True)
+    assert calls.read_text().splitlines() == ["pull --ff-only", install]
+
+    calls.unlink()
+    monkeypatch.setenv("PULL_STATUS", "1")
+    assert subprocess.run(["make", "update"], cwd=tmp_path).returncode != 0
+    assert calls.read_text().splitlines() == ["pull --ff-only"]
+
+
 def test_pipx_update_targets_only_the_verified_environment(tmp_path):
     prefix = tmp_path / "agent-frontier-otto-dev"
     prefix.mkdir()

@@ -10,7 +10,8 @@ RUN = $(UV) run --no-sync --python $(PYTHON)
 TEST_SHARDS = $(if $(strip $(PYTEST_ARGS)),1,$(SHARDS))
 SHARD = $(RUN) python .github/scripts/ci.py parallel --shards $(TEST_SHARDS) -- $(RUN) pytest -q
 
-.PHONY: help setup build run lint runtime-check test browser check brand desktop-deps desktop-check desktop
+.PHONY: help setup install update build run lint runtime-check test browser check brand
+.PHONY: desktop-deps desktop-check desktop
 .PHONY: site site-check serve
 .PHONY: web copilot-web native-setup native-check
 
@@ -19,6 +20,13 @@ help: ## Show build and verification commands
 
 setup: ## Sync the locked Python development environment
 	$(UV) sync --locked --inexact --extra dev --python $(PYTHON)
+
+install: ## Install the otto command for your user from this checkout
+	$(UV) tool install --python $(PYTHON) --reinstall-package agent-frontier-otto .
+
+update: ## Fast-forward the current branch and reinstall Otto
+	git pull --ff-only
+	$(MAKE) install
 
 build: setup ## Build a source archive and wheel in dist/
 	$(UV) build --python $(PYTHON)

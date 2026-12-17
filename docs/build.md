@@ -19,6 +19,8 @@ installed [Copilot adapter](copilot.md).
 
 | Command | When to use it |
 |---|---|
+| `make install` | Install `otto` from this checkout for use anywhere without activating `.venv`. |
+| `make update` | Fast-forward the current branch from its upstream. Reinstall `otto` only if the pull succeeds. |
 | `make lint` | Check Python and JavaScript syntax. |
 | `make runtime-check` | Verify the dependency-free runtime on Python 3.9. |
 | `make test PYTEST_ARGS=tests/test_runtime.py` | Run one test file on a single shard. |
