@@ -1,9 +1,10 @@
 # Otto
 
-[English](README.md) · [Projet](https://agent-frontier.github.io/otto/) · [Guides](docs/usage.md)
+[English](README.md) · [Projet](https://agent-frontier.github.io/otto/)
+· [Wiki](https://agent-frontier.github.io/otto/wiki/) · [Glossaire en anglais](docs/glossary.md)
 
 Repartir de zéro ne devrait pas faire perdre ce qui a marché. Vous fixez l'objectif.
-Otto donne au modèle un terminal Bash et une conversation qu'il peut modifier pour garder le contexte utile.
+Otto donne au modèle [Bash](https://www.gnu.org/software/bash/) pour exécuter des commandes et un historique modifiable.
 
 ## Pourquoi Otto ?
 
@@ -14,12 +15,14 @@ sans écraser le travail précédent. Vous choisissez le résultat à garder.
 | État | Fonctions |
 |---|---|
 | Disponible | Terminal, navigateur, historique modifiable, suivi de la consommation et points de restauration. |
-| Expérimental | [GitHub Copilot](docs/copilot.md) avec le SDK facultatif pour Python 3.11 ou plus récent. |
-| Prévu | Rust, Tauri, essais isolés en parallèle et partage des leçons apprises. |
+| Expérimental | [GitHub Copilot](docs/copilot.md) avec la bibliothèque facultative pour Python 3.11 ou plus récent. |
+| Prévu | [Application native](docs/architecture.md), essais isolés et partage des leçons apprises. |
 
 ## Démarrer
 
-Utilisez Linux, macOS ou WSL2 sous Windows avec Git et [uv](https://docs.astral.sh/uv/).
+Utilisez un terminal Linux ou macOS. Sous Windows, ouvrez le terminal Linux de
+[WSL2](https://learn.microsoft.com/fr-fr/windows/wsl/install).
+[Git](https://git-scm.com/downloads) copie le projet et [uv](https://docs.astral.sh/uv/) configure Python.
 
 **Otto n'isole pas les commandes.** Bash dispose de vos droits et ne demande pas de confirmation.
 Utilisez un environnement jetable si vous ne connaissez pas le projet.
@@ -34,7 +37,7 @@ uv run --no-sync otto --version
 La dernière commande affiche `otto` et sa version sans appeler de modèle. Le paquet PyPI `otto` est sans rapport.
 
 Choisissez une [connexion](docs/usage.md#providers) ou consultez le [guide Copilot](docs/copilot.md).
-Lancez `uv run otto` dans le terminal ou `uv run otto web` pour le navigateur.
+Lancez `uv run --no-sync otto` dans le terminal ou `uv run --no-sync otto web` pour le navigateur.
 Les données se trouvent dans `~/.otto`. Otto n'importe aucun compte ni historique existant.
 
 ## Pour aller plus loin

@@ -36,15 +36,18 @@ boundary around Otto, and inside it every decision is the model's.
   everything the model saw, including any secret a command printed.
 - **The browser interface is local.** `otto web` listens on 127.0.0.1 and answers only requests that carry the
   token in the address it prints. Whoever has that address while it runs can run commands as you.
-- **MCP servers are yours.** They come from your own `config.json` or, in ACP sessions, from the connected client,
+- **[MCP servers](usage.md#mcp-servers) connect Otto to tools.** They come from your own `config.json` or an editor,
   never automatically from a repository. A call runs with your permissions like any other command. Client-supplied
   MCP connection details remain session-local; tool results can still contain secrets and become part of history.
-- **ACP clients are trusted local applications.** `otto acp` accepts commands and session MCP servers from the
+- **[ACP clients](acp.md) are editors or other local apps you trust.** `otto acp` accepts commands and tools from the
   client that started it. It adds no sandbox and does not use ACP permission prompts or a client's filesystem and
   terminal tools. Client-injected stdio MCP servers execute as you; an editor's approval UI is not a boundary around
   Otto commands. See [acp.md](acp.md) for the supported capabilities and connection lifetime.
-- **No telemetry.** Otto sends no analytics or usage reports. Beyond the model service you configure and the MCP
-  servers you add, the only external requests are:
+- **Otto's own network activity.** Otto doesn't send product analytics. That doesn't limit what a command,
+  provider or connected tool can send. In addition to model requests and sign-in, expect:
+  - [Copilot](copilot.md#install-and-sign-in) downloads its runtime on first use;
+  - on a branch with a remote, the workbench can automatically ask GitHub for pull request details using
+    [`gh pr view`](https://cli.github.com/manual/gh_pr_view). This reads information; it doesn't push code;
   - in the web and desktop interfaces, public web links in replies load site favicons from Google's favicon service
     (`https://www.google.com/s2/favicons`, sent with `no-referrer`; private/internal hosts, IP addresses and major code
     hosts are never sent, and model brand icons are bundled locally);

@@ -1,9 +1,11 @@
 # Reporting a security concern
 
 **Do not post details in a public issue or pull request.** Otto is maintained separately from its upstream.
-The fork does not yet have a confirmed private reporting channel. If GitHub shows **Security → Report a
-vulnerability** for this repository, use that private form. Otherwise, request a private contact without
-disclosing the problem. Never include credentials or session files.
+The fork does not yet have a confirmed private reporting channel. If this repository's
+[Security tab](https://github.com/agent-frontier/otto/security) offers **Report a vulnerability**,
+use that private form. If it isn't available,
+withhold the details until the maintainers provide a confidential channel. Never include credentials
+or session files.
 
 ## Current security model
 

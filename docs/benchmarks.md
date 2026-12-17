@@ -1,5 +1,8 @@
 # Benchmark runs (Harbor)
 
+[Harbor](https://docs.harborframework.com/) runs agents on a set of tasks and records how they perform.
+This guide describes an optional test setup, not measured results for Otto.
+
 The runtime in `src/otto/runtime/` is standard-library Python that runs on 3.9, so it can be copied into a task
 container as it is. `otto.integrations.harbor:OttoAgent` is the Harbor adapter.
 

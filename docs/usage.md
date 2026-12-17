@@ -41,6 +41,9 @@ list back at any time.
 
 ## Providers
 
+Running from source? In the Otto checkout, run `. .venv/bin/activate` before changing directories or
+using the commands below. A provider is the service that runs your model. [Setup instructions](start.md).
+
 | Provider | Flag | Credentials |
 |---|---|---|
 | OpenAI Responses (default) | none | `otto login` (ChatGPT plan), `otto login openai` or `OPENAI_API_KEY` |
@@ -159,7 +162,9 @@ the `/` menu. It sends a message as you would type it; Otto's own commands keep 
 
 ## MCP servers
 
-Otto gives the model one tool, bash, and MCP does not change that: a server is reached with a command.
+[Model Context Protocol (MCP)](https://modelcontextprotocol.io/docs/getting-started/intro) lets a program
+use tools or data from another service. Otto still gives the model one tool, Bash. It reaches an MCP server
+by running a command. Only add services you trust; they are not a permission boundary.
 
 ```bash
 otto mcp add files -- npx -y @modelcontextprotocol/server-filesystem ~/notes   # a server started as a process
@@ -177,8 +182,10 @@ A session whose first message is sent while servers are set up is told their nam
 commands, nothing more. The model lists a server's tools when it wants them, so no tool description is in the
 context before that, and a session without servers starts as it always did.
 
-A server is started (or connected to) for each call, with your permissions, like any other command. Tools are all
-this client asks a server for; a server's own requests (sampling, roots, elicitation) are declined. A repository cannot add servers.
+By default, each call starts a program or connects to a service. For a local server, `otto mcp add --persistent`
+can reuse the process between calls. It shuts down after five minutes of inactivity.
+[Editor-provided connections](acp.md#session-mcp) are reused only within their session.
+Otto requests tools, not extra model calls or prompts from the server. A repository cannot add servers.
 
 ## In a browser, and the desktop app
 

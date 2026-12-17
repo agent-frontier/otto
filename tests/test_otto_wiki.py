@@ -85,9 +85,20 @@ def test_compiled_wiki_supports_search_deep_links_and_source_edits(site, chrome_
     assert page.eval("document.querySelector('.menu-title a').href") == site
     page.call("Page.reload")
     page.wait_for("document.readyState === 'complete' && Boolean(document.querySelector('#mdbook-searchbar'))")
-    page.eval("document.querySelector('#mdbook-search-toggle').click()")
-    page.wait_for("document.activeElement.id === 'mdbook-searchbar'")
-    page.call("Input.insertText", {"text": "Wiggum"})
-    page.call("Input.dispatchKeyEvent", {"type": "keyUp", "key": "m", "windowsVirtualKeyCode": 77})
-    page.wait_for("Boolean(document.querySelector('#mdbook-searchresults a[href*=\"wiggum.html\"]'))")
+
+    def find(term, chapter):
+        page.eval("document.querySelector('#mdbook-search-toggle').click()")
+        page.wait_for("document.activeElement.id === 'mdbook-searchbar'")
+        page.call("Input.insertText", {"text": term})
+        page.call("Input.dispatchKeyEvent", {"type": "keyUp", "key": term[-1]})
+        result = f"document.querySelector('#mdbook-searchresults a[href*=\"{chapter}.html\"]')"
+        page.wait_for(f"Boolean({result})")
+        page.eval(f"{result}.click()")
+        page.wait_for(f"location.pathname.endsWith('/{chapter}.html') && document.readyState === 'complete'")
+
+    find("Wiggum", "wiggum")
+    page.wait_for("Boolean(document.querySelector('main a[href^=\"https://docs.jj-vcs.dev/\"]'))")
+    find("Jujutsu", "glossary")
+    page.wait_for("Boolean(document.querySelector('#jujutsu-and-podman'))")
+    assert page.eval("document.querySelector('main a[href*=\"working-copy\"]').hash") == "#workspaces"
     assert not page.exceptions

@@ -6,6 +6,7 @@
 
 - [Start here](start.md)
 - [Why Otto](why.md)
+- [Glossary](glossary.md)
 - [Safety and permissions](security.md)
 - [Troubleshooting](troubleshooting.md)
 

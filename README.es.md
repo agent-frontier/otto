@@ -1,9 +1,10 @@
 # Otto
 
-[English](README.md) · [Proyecto](https://agent-frontier.github.io/otto/) · [Guías](docs/usage.md)
+[English](README.md) · [Proyecto](https://agent-frontier.github.io/otto/)
+· [Wiki](https://agent-frontier.github.io/otto/wiki/) · [Glosario en inglés](docs/glossary.md)
 
 Empezar de nuevo no debería obligarte a repetir los mismos errores. Tú defines el objetivo.
-Otto le da al modelo una terminal Bash y una conversación que puede editar para conservar lo que le sirve.
+Otto le da al modelo [Bash](https://www.gnu.org/software/bash/) para ejecutar comandos y una conversación editable.
 
 ## Por qué Otto
 
@@ -14,12 +15,13 @@ sin sobrescribir el trabajo anterior. Tú decides qué conservar.
 | Estado | Funciones |
 |---|---|
 | Disponible | Terminal, navegador, historial editable, consumo y puntos de restauración. |
-| Experimental | [GitHub Copilot](docs/copilot.md) con el SDK opcional para Python 3.11 o posterior. |
-| En desarrollo | Rust, Tauri, intentos en espacios aislados y aprendizaje compartido. |
+| Experimental | [GitHub Copilot](docs/copilot.md) con la biblioteca opcional para Python 3.11 o posterior. |
+| Previsto | [Aplicación nativa](docs/architecture.md), intentos aislados y aprendizaje compartido. |
 
 ## Primeros pasos
 
-Usa Linux, macOS o WSL2 en Windows, con Git y [uv](https://docs.astral.sh/uv/).
+Usa una terminal Linux o macOS. En Windows, abre Linux en [WSL2](https://learn.microsoft.com/es-es/windows/wsl/install).
+Necesitas [Git](https://git-scm.com/downloads) para copiar el proyecto y [uv](https://docs.astral.sh/uv/) para Python.
 
 **Otto no aísla los comandos.** Bash usa tus permisos sin pedir confirmación.
 Para proyectos que no sean de confianza, usa un entorno desechable.
@@ -34,7 +36,7 @@ uv run --no-sync otto --version
 Verás `otto` y la versión sin consultar ningún modelo. El paquete `otto` de PyPI no es este proyecto.
 
 Elige una [conexión](docs/usage.md#providers) o sigue la [guía de Copilot](docs/copilot.md).
-Usa `uv run otto` en la terminal o `uv run otto web` en el navegador.
+Usa `uv run --no-sync otto` en la terminal o `uv run --no-sync otto web` en el navegador.
 Los datos se guardan en `~/.otto`. No se importan cuentas ni sesiones anteriores.
 
 ## Más información

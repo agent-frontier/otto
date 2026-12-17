@@ -4,8 +4,9 @@ The first solution is rarely the last. A long conversation can fill up with fals
 clears the noise, but it can also lose the one observation that mattered.
 
 Otto starts with a simple idea from [Microsoft FreeHand](https://github.com/microsoft/FreeHand): give the model
-one Bash tool, an editable conversation and a meter. If it needs a parser, it can write one. If a long command
-dump has served its purpose, it can shorten the history. You don't have to predict the right tool in advance.
+[Bash](https://www.gnu.org/software/bash/) to run commands, an editable conversation and a usage meter.
+If it needs a script to read a file, it can write one. If command output has served its purpose, it can shorten
+the history. You don't have to predict the right tool in advance.
 
 ## What we want to change
 
@@ -27,8 +28,9 @@ prescribed solution. And we want [lessons](learning.md) to help later projects w
 
 ## What's real today
 
-The Python CLI, browser and Electron workbench run from source. The model can already use Bash and edit
-its context. Automatic parallel trials, built-in worker isolation and harness promotion are design goals,
-not guarantees of this build. Upstream benchmark scores are not Otto measurements.
+You can use Otto in a terminal, browser or [desktop window](../desktop/README.md) from source today.
+The model can already use Bash and edit its [context](glossary.md#conversations-and-models). Running isolated
+attempts in parallel and [keeping a better way of working](learning.md#experiment-inside-one-project)
+are design goals. Upstream benchmark scores are not Otto measurements.
 
 [Start here](start.md) · [Native architecture](architecture.md)

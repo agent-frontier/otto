@@ -4,13 +4,19 @@
 
 ## Experiment inside one project
 
-A worker could write a tool, change how it selects context or compile a modified copy of its own Rust loop.
-That copy would run in a fresh space, not replace the desktop app. It couldn't change its budget, grant itself
-more access or rewrite the test that decides whether it helped.
+A **harness** is the code around a model that sends it information, runs commands and records results.
+A [worker](wiggum.md#what-happens-in-a-run) could write a tool, change how it chooses context or build
+a modified copy of its own loop in [Rust](glossary.md#native-desktop). That copy, called a **variant**,
+would run in a separate container. It couldn't replace the app, change its budget, give itself more access
+or rewrite the test that decides whether it helped.
 
 Compare the candidate and the current version on independent cases with the same inputs and limits.
 Saving tokens only counts if quality holds. A winner gets a trial on one new task in the same project.
 If it regresses, restore the previous version.
+
+**Promotion** means choosing the tested variant for later attempts in this project only.
+The **local hive** is different: it shares short, anonymous hints between your own projects, never a
+worker's program or a new permission.
 
 ## What gets shared?
 

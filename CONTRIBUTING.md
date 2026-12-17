@@ -16,7 +16,8 @@ Otto has one design rule: **minimal for the model, complete for the human.**
 - Changes to what the model sees (the system prompt in `src/otto/prompt.md`, the tool descriptions, the status
   line, harness notes) change benchmark behaviour. Such a pull request needs benchmark evidence that it helps.
 
-The planned Wiggum workflow is started by a person, outside the agent. It should not add tools to the model's
+The planned [Wiggum workflow](docs/wiggum.md) is started by a person, outside the agent.
+It should not add tools to the model's
 session, decide how it must solve a task or silently change its instructions.
 
 ## Pull requests

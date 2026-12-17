@@ -17,6 +17,7 @@ def test_every_readme_uses_the_same_offline_check_before_login(tmp_path, monkeyp
         block = re.search(r"```sh\n(.*?)\n```", text, re.S)
         assert block and "https://github.com/agent-frontier/otto.git" in block[1], page
         assert "docs/copilot.md" in text and "docs/security.md" in text, page
+        assert "https://agent-frontier.github.io/otto/wiki/" in text and "docs/glossary.md" in text, page
         commands.add(block[1].splitlines()[-1])
     assert commands == {"uv run --no-sync otto --version"}
     monkeypatch.setenv("OTTO_HOME", str(tmp_path / "unused"))

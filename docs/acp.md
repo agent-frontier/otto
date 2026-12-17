@@ -1,8 +1,9 @@
 # ACP: Otto in an editor or another client
 
-`otto acp` exposes Otto over the stable [Agent Client Protocol v1](https://agentclientprotocol.com/).
-The client starts a local process and exchanges newline-delimited JSON-RPC on stdin/stdout. This is not a network
-server. stdout is reserved for the protocol; diagnostics go to stderr.
+The [Agent Client Protocol (ACP)](https://agentclientprotocol.com/get-started/introduction) lets an editor
+start Otto and exchange messages with it. `otto acp` reads one structured request (JSON-RPC) per line
+from standard input (`stdin`). Replies, including protocol errors, go to standard output (`stdout`).
+Only diagnostics use standard error (`stderr`). There is no network listener.
 
 ## Start here
 
@@ -105,10 +106,14 @@ returned ID to load a session; `otto sessions --all` also lists the locally save
 
 ## Session MCP
 
+ACP connects the editor to Otto. [Model Context Protocol (MCP)](usage.md#mcp-servers) connects Otto to
+tools. An editor can provide tools just for one session. **stdio** means an input/output pipe to a local
+process. **HTTP** means requests to a service. [Transport reference](https://modelcontextprotocol.io/).
+
 Clients may supply **stdio** servers (`name`, `command`, `args`, `env`) and **Streamable HTTP** servers (`type: "http"`,
 `name`, `url`, `headers`). `env` and `headers` are arrays of `{ "name": "...", "value": "..." }` pairs, including when
-empty. HTTP responses can be JSON or SSE; the deprecated standalone SSE transport is not supported. Loopback HTTP
-URLs are allowed, so a host can expose local tools without publishing a server on the network.
+empty. HTTP responses can be JSON or server-sent events (SSE), a stream of updates. The old SSE-only
+transport is not supported. A loopback address such as `127.0.0.1` keeps a service on the same machine.
 
 - Client servers belong only to that session, alongside configured global servers. Duplicate names and collisions
   with global server names are rejected. Names use letters, digits, underscore, dot or hyphen, begin with a letter or

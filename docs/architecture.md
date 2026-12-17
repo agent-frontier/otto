@@ -1,7 +1,16 @@
 # Native architecture
 
-**Under design.** Today's desktop opens the same Python service as `otto web`.
-The planned Windows app keeps the familiar workbench but replaces that launch chain.
+**Under design, not a shopping list.** To try Otto today, follow [Start here](start.md).
+The current desktop uses [Electron](https://www.electronjs.org/docs/latest/) to put the same Python
+service as `otto web` in a window. The new design separates the window from the program that runs tasks.
+
+## Where would my task run?
+
+[Tauri](https://v2.tauri.app/start/) would display the workbench in a Windows window using
+[WebView2](https://learn.microsoft.com/en-us/microsoft-edge/webview2/), Windows' built-in web renderer.
+[WSL2](https://learn.microsoft.com/en-us/windows/wsl/about) runs Linux on Windows, so that window and a
+Linux terminal could reach the same **supervisor**: the program that schedules tasks and enforces limits.
+We're writing it in [Rust](https://rust-lang.org/learn/get-started/).
 
 ```text
 Windows Tauri window ── WSL2 ──┐
@@ -12,19 +21,26 @@ Linux command line ────────────┴─ Rust supervisor
                                   └─ Checks and project lessons
 ```
 
-**Why Linux?** Bash, `jj` and rootless Podman can work on one filesystem. Closing the window shouldn't lose
-a run. A stopped WSL distribution still interrupts it, so recovery must check what completed before retrying.
+Closing the window shouldn't lose a run. Stopping Linux does interrupt work. On restart the supervisor
+would check what finished rather than run the same command twice.
 
-**Why the Rust SDK?** The official Copilot runtime can handle inference without taking over the task.
-The first test is whether Otto can send edited history, receive exactly the declared tool request and run
-that tool itself. If it can't, adding a second autonomous loop would change what the agent sees.
+## Why these tools?
 
-**Why bundle Go too?** Beads already handles dependencies, claims, history and synchronization. We plan
-to package its actual CLI and Dolt rather than promise compatibility with a different tracker.
-Rust will own the work process. Each project will have one source of truth for its work, not two live copies.
+- **Separate edits.** [Jujutsu (`jj`)](https://docs.jj-vcs.dev/latest/) tracks versions of files, like Git.
+  Each attempt would get a [workspace](https://docs.jj-vcs.dev/latest/working-copy/#workspaces), a separate
+  directory for its changes. This makes it possible to compare two answers without mixing their files.
+- **Limit access.** [Podman](https://podman.io/docs) runs commands in containers. *Rootless* means it
+  doesn't need administrator privileges on the host. The supervisor would choose which files the worker
+  can see. A `jj` workspace alone does not restrict what a command can read.
+- **Ask the model.** The [Copilot software development kit](https://github.com/microsoft/copilot-sdk)
+  (SDK) connects Otto to the model. The model can request a command; Otto runs it. Keeping those jobs separate
+  preserves the [editable conversation](glossary.md#conversations-and-models) and one Bash tool.
+- **Track work.** [Beads (`bd`)](https://github.com/gastownhall/beads) records tasks, who owns them and
+  what must finish first. [Dolt](https://www.dolthub.com/docs/) is the database that keeps their history.
+  We plan to bundle the real Beads command, written in [Go](https://go.dev/), rather than copy part of it.
 
-**What should a download include?** The app, Linux engine, SDK assets, Beads, Dolt, `jj` and worker images.
-The OS still needs WebView2, WSL2 and a working rootless container environment on Windows. A missing prerequisite
-should stop a run rather than silently execute on the host.
+The goal is one download with the engine, SDK assets, Beads, Dolt, `jj` and worker images. On Windows the
+design still requires WebView2, WSL2 and a working rootless container environment. Missing isolation should
+stop a run, not silently move work onto your machine.
 
 [Wiggum loops](wiggum.md) · [Learning and privacy](learning.md) · [Current build](build.md)

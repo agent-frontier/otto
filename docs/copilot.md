@@ -1,7 +1,9 @@
 # GitHub Copilot (experimental)
 
-Otto can use your GitHub Copilot subscription through the **official Copilot SDK**. It does not imitate an IDE,
-copy another application's OAuth client ID, or call undocumented Copilot inference endpoints directly.
+Otto can use your GitHub Copilot subscription through the
+[official software development kit (SDK)](https://github.com/microsoft/copilot-sdk).
+This library connects Otto to GitHub. Otto still runs the commands and keeps the conversation.
+These instructions cover the Python adapter, not the [native design](architecture.md).
 
 This integration uses the SDK's single-turn and history-import APIs. They are experimental, so the SDK is pinned to
 `microsoft-copilot-sdk==2.0.6`. Upgrade that pin only after running the native contract test described below.
@@ -128,7 +130,7 @@ uses. That API is not part of the SDK's public interface, so run this file whene
 This does not validate your subscription's access or complete a real OAuth sign-in. After authorizing your own
 account, `otto check --provider copilot --model MODEL_ID` is an explicit live check and consumes Copilot usage.
 
-Official references: [SDK](https://github.com/github/copilot-sdk),
+Official references: [SDK](https://github.com/microsoft/copilot-sdk),
 [OAuth setup](https://docs.github.com/en/copilot/how-tos/copilot-sdk/setup/github-oauth),
-[agent loop](https://github.com/github/copilot-sdk/blob/main/docs/features/agent-loop.md),
+[agent loop](https://github.com/microsoft/copilot-sdk/blob/main/docs/features/agent-loop.md),
 [pricing](https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing).

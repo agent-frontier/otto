@@ -1,5 +1,8 @@
 # CI: fast feedback, complete checks
 
+Continuous integration (CI) checks proposed changes automatically. A *shard* runs part of a test suite;
+several shards can run at once. See [Build from source](build.md) for the local equivalents.
+
 The normal entry point is [CI](../.github/workflows/ci.yml). It runs for every PR and every push to `main`.
 The release workflows reuse it **on the release commit**, not on an unrelated green revision of `main`.
 

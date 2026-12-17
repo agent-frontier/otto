@@ -19,10 +19,13 @@ See [web-ui.md](web-ui.md) for general interface behaviour and keyboard interact
 - **Side panel:** **Changes**, **Files**, **Git** and **Preview**.
 - **Terminal drawer:** opens below the conversation (`Cmd/Ctrl-J`). Opening a terminal when no session is open creates
   an empty session without calling the model.
-- **Branches and worktrees:** the branch chip beneath the composer switches or creates branches. Choosing **New
-  worktree** on the start page creates an isolated branch and working tree under `~/.otto/worktrees/` while
-  keeping the conversation listed under its parent project. **Merge into…** in the Git menu merges the branch back;
-  creating a pull request uses `gh` when installed, otherwise opens GitHub's compare page.
+- **Branches and worktrees:** a [Git worktree](https://git-scm.com/docs/git-worktree) is a separate folder
+  for a branch of the same project. **New worktree** creates one under `~/.otto/worktrees/`. Conversations
+  stay with the parent project. **Merge into…** merges committed changes into the branch currently checked out
+  in the primary folder, **not necessarily `main`**. Check the destination before merging.
+- **Pull requests:** a pull request (PR) asks others to review a change. The header can look up a branch's PR
+  using [GitHub's command-line tool (`gh`)](https://cli.github.com/manual/gh_pr_view). Creating a PR uses `gh`
+  when installed, otherwise it opens GitHub's compare page.
 - **Settings:** one window grouped into General, Appearance, Shortcuts, Models, Context, Tools (MCP servers, Skills),
   Data (Usage, Workspaces, Trash) and Otto (Advanced, About / Service health).
 
@@ -33,7 +36,7 @@ See [web-ui.md](web-ui.md) for general interface behaviour and keyboard interact
 | Worktrees | List, create and open isolated branches/folders, and remove clean worktrees. Dirty worktrees are never force-removed, and conversations are not copied automatically. |
 | Git | Status, working-tree and staged diffs, per-file stage/unstage, commit, commit inspection, branch switch/create/merge/safe delete, remotes, fetch/pull/push and stash. Pull is fast-forward only; force push is not offered. |
 | Merge conflicts | Displays Git's conflict state so you can resolve files in an editor and stage them. Not a built-in three-way merge editor. |
-| Integrated terminal | Independent PTYs, multiple tabs, keyboard/paste, `Ctrl-C`, resize and exit status. Terminal output is never sent to the model automatically. |
+| Integrated terminal | Each tab has its own shell. Its output is never sent to the model automatically. |
 | Diff review | Add file references, selected lines and review comments from Git or turn diffs into the composer draft; nothing is sent until you send it. |
 | External editors | Open a file (at line) or folder with VS Code, Cursor, Windsurf or Zed CLIs when the chosen editor's CLI is installed. |
 | Files and artifacts | Full project file tree and session data directory, modified filter, recent-modified sort, copy path, download, reveal/open in system app and Save As. |
@@ -62,8 +65,8 @@ See [web-ui.md](web-ui.md) for general interface behaviour and keyboard interact
 - **Worktrees:** worktrees share Git history while keeping working trees and indexes separate. Parallel conversations
   editing the same folder can still conflict. A worktree separates edits, not permissions.
 - **Git safety:** write operations use your Git configuration, identity, credentials and hooks. Diff reads disable
-  external diff drivers and `textconv` filters, and pass paths literally. Remote operations run only when explicitly
-  triggered. A timeout does not guarantee an operation did not finish—check Git status before retrying.
+  external diff drivers and `textconv` filters, and pass paths literally. The Git panel only fetches, pulls or
+  pushes when you ask. The header can still look up PRs. Check Git status before retrying a timed-out operation.
 - **Symlink boundaries:** the file tree does not traverse symlinks outside the workspace, directory exports do not
   follow symlinks to external files, and exports never overwrite existing destinations.
 

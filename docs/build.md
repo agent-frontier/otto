@@ -1,8 +1,10 @@
 # Build from source
 
-Use GNU Make and [uv](https://docs.astral.sh/uv/) in Linux, macOS or WSL2. For Git worktree previews,
-use a Git build that supports `git worktree list --porcelain -z`. Use Node 22.12+ for JavaScript checks
-and the Electron shell. Use a recent Chrome or Chromium for browser tests.
+[GNU Make](https://www.gnu.org/software/make/) runs the recipes below and [uv](https://docs.astral.sh/uv/)
+sets up Python. Use Linux, macOS or [Linux on Windows (WSL2)](https://learn.microsoft.com/en-us/windows/wsl/about).
+For [Git worktree](https://git-scm.com/docs/git-worktree) previews, use a Git build that supports
+`git worktree list --porcelain -z`. You don't need [Jujutsu (`jj`)](glossary.md#jujutsu-and-podman).
+JavaScript checks and the desktop shell use [Node 22.12+](https://nodejs.org/). Browser tests need Chrome or Chromium.
 
 ```sh
 make help
@@ -10,7 +12,8 @@ make build
 make run ARGS=--version
 ```
 
-`make build` syncs the locked Python environment and writes a source archive and wheel to `dist/`.
+`make build` installs the versions recorded in `uv.lock`. It writes a source archive and a wheel
+(a ready-to-install Python package) to `dist/`.
 Use `make run ARGS=web` for the browser. `make setup` preserves extra packages, including a separately
 installed [Copilot adapter](copilot.md).
 
@@ -29,8 +32,9 @@ Override `PYTHON=3.12` or `SHARDS=3` on the Make command line. No target above p
 
 ## Website
 
-The homepage is [docs/index.html](../docs/index.html). It works as plain HTML. The wiki is built from these
-Markdown files, in the order listed in [SUMMARY.md](../docs/SUMMARY.md). Edit a guide once, not the generated HTML.
+The homepage is [docs/index.html](../docs/index.html). For working wiki links use `make serve`, not a raw
+HTML file. [mdBook](https://rust-lang.github.io/mdBook/) builds the wiki from these Markdown files in the
+order listed in [SUMMARY.md](../docs/SUMMARY.md). Edit a guide once, not the generated HTML.
 
 Install [mdBook 0.5.4](https://github.com/rust-lang/mdBook/releases/tag/v0.5.4) on PATH or set `MDBOOK`
 to its executable. Run `make site-check` to build, check local links and exercise a real browser.

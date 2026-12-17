@@ -35,8 +35,8 @@
       <div class="intro">
         <p class="label"><span class="signal"></span> Open source · Local workbench</p>
         <h1 id="headline">Give it a goal.<br><em>Not a script.</em></h1>
-        <p class="lede" data-readme="intro">Otto gives a model a Bash shell and a conversation it can edit.
-          You set the goal. The model chooses how to get there, what to keep in context
+        <p class="lede" data-readme="intro">Otto gives a model Bash to run commands and a conversation it can edit.
+          You set the goal. The model chooses how to get there, what to remember
           and which tools to build along the way.</p>
         <div class="actions">
           <a class="button" href="wiki/start.html">Start here <span aria-hidden="true">→</span></a>
@@ -106,24 +106,28 @@
       <dl data-readme="status">
         <div>
           <dt><span>Available now</span></dt>
-          <dd>Terminal and browser sessions, editable context, usage, checkpoints and an Electron workbench.</dd>
+          <dd>Terminal, browser and desktop sessions, editable history, usage and file checkpoints.</dd>
         </div>
         <div>
           <dt><span>Experimental</span></dt>
-          <dd>GitHub Copilot through the optional Python SDK adapter.</dd>
+          <dd>Connect your GitHub Copilot subscription through an optional Python library.</dd>
         </div>
         <div>
           <dt><span>Planned</span></dt>
-          <dd>Rust and Tauri, isolated parallel attempts, independent checks and shared lessons.</dd>
+          <dd>A native Windows app, isolated parallel attempts, independent checks and shared lessons.</dd>
         </div>
       </dl>
+      <p>New to Bash, workspaces or model context? <a href="wiki/glossary.html">Look them up in the glossary.</a></p>
     </section>
 
     <section class="start split" aria-labelledby="start-title">
       <div>
         <p class="label">From source</p>
         <h2 id="start-title">Try it locally.</h2>
-        <p>Use Git and uv on Linux, macOS or Windows with WSL2. The version check doesn’t call a model.</p>
+        <p>Use <a href="https://git-scm.com/downloads">Git</a> to copy Otto and
+          <a href="https://docs.astral.sh/uv/">uv</a> to set up Python. On Windows,
+          <a href="https://learn.microsoft.com/en-us/windows/wsl/install">WSL2</a> runs Linux for you.
+          Paste the commands in a Linux or macOS terminal. The version check doesn’t call a model.</p>
         <p><strong>Before your first task:</strong> Bash runs with your permissions. The current app
           isn’t sandboxed. <a href="wiki/security.html">Read the safety guide.</a></p>
       </div>
@@ -142,7 +146,8 @@ uv run --no-sync otto --version</code></pre>
     <p>Otto is an independent, MIT-licensed project.</p>
     <nav aria-label="More">
       <a href="wiki/architecture.html">Architecture</a>
-      <a href="wiki/learning.html">Privacy</a>
+      <a href="wiki/security.html">Privacy today</a>
+      <a href="wiki/learning.html">Planned learning</a>
       <a href="wiki/build.html">Build</a>
       <a href="https://github.com/agent-frontier/otto/blob/main/LICENSE">License</a>
     </nav>

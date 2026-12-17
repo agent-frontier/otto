@@ -1,6 +1,7 @@
 # Configuration
 
-Otto keeps everything under `~/.otto/` (or `$OTTO_HOME`).
+Otto stores settings and sessions under `~/.otto/` in your home folder. Set the `OTTO_HOME` environment
+variable to use another location. See the [glossary](glossary.md) for terms like provider and context window.
 
 | Path | Contents |
 |---|---|
@@ -27,7 +28,7 @@ replaced by defaults and never written over.
 |---|---|---|---|
 | `provider` | `openai-responses`, `anthropic`, `openai-chat`, [copilot](copilot.md) | `openai-responses` | new chats |
 | `model` | a model name | `gpt-6.1-sol`, or `claude-opus-5-5` with `anthropic` | written by `/model`; `--model` overrides it |
-| `reasoning_effort` | `low`, `medium`, `high`, `xhigh`, `max` | `high` | written by `/effort`; `--effort` overrides it |
+| `reasoning_effort` | Depends on the model | `high` | See [effort selection](#reasoning-effort) |
 | `service_tier` | a tier name or `null` | none | `openai-responses` only: explicit processing tier; unset omits it |
 | `api_base` | a URL | the provider's own | where requests go; the OpenAI ones include `/v1` |
 | `api_key_env` | a variable name | the provider's own, at its own address | which key signs requests (see below) |
@@ -190,10 +191,13 @@ details. The **Try again** button resends the last user message after rewinding 
 
 ### Reasoning effort
 
-For providers with an effort field, Otto sends the selected `reasoning_effort` unchanged. It does not
-upgrade or downgrade levels to fit a model. An unsupported level can return a provider error; choose a supported
-level explicitly. Provider-specific field names still differ. Models with only a thinking on/off switch do not
-have a numeric or named effort control. For Chat Completions, `request_extra` remains an explicit wire override.
+Reasoning effort tells a model how much work to spend on an answer. When a saved level isn't offered by a
+new model, Otto picks the nearest supported level, preferring the higher one on a tie. It avoids switching
+thinking off if other choices exist.
+
+An explicit `--effort` for a new session is different: a known unsupported choice produces an error and exit
+status 2. If available levels are unknown, the provider can still reject the request. For Chat Completions,
+`request_extra` can override fields in the outgoing request.
 
 ### Progress updates
 

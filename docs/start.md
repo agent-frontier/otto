@@ -1,8 +1,11 @@
 # Start here
 
-You can check the installation without an account or a model call. Use Linux, macOS or a Linux distribution
-under WSL2 on Windows. Install [Git](https://git-scm.com/downloads), [uv](https://docs.astral.sh/uv/)
-and Make. Run these commands in a POSIX shell.
+You can check the installation without an account or a model call. Use a Linux or macOS terminal.
+On Windows, [WSL2](https://learn.microsoft.com/en-us/windows/wsl/install) runs Linux on your PC.
+After setup, open the Linux terminal (for example Ubuntu), not PowerShell.
+
+Install [Git](https://git-scm.com/downloads) to copy the project and [uv](https://docs.astral.sh/uv/)
+to set up Python. [Make](build.md) is optional. You don't need any of the [planned worker tools](architecture.md).
 
 **Read this before giving Otto a task:** the current version runs Bash with your account's permissions.
 It can change files outside your project. Use a [disposable environment](container.md) for untrusted work.
@@ -12,11 +15,12 @@ It can change files outside your project. Use a [disposable environment](contain
 ```sh
 git clone https://github.com/agent-frontier/otto.git
 cd otto
-make setup
-make run ARGS=--version
+uv sync --locked --python 3.12 --extra dev
+uv run --no-sync otto --version
 ```
 
-Look for `otto` followed by the version number. No Make? Use the [equivalent uv commands](../README.md#start-here).
+Look for `otto` followed by the version number. With Make, `make setup` and `make run ARGS=--version`
+replace the two `uv` commands.
 The PyPI project named `otto` is unrelated.
 
 ## Connect a model
@@ -40,8 +44,8 @@ The example below uses the checkout itself.
 otto
 ```
 
-Try: **“Read the introduction and tell me what a new contributor should run first.”**
-Watch the commands and compare the answer with the source. The request is not a permission boundary.
+Try: **“Read the Start here section of README.md. Quote the command that checks the version.”**
+Compare the answer with the `--version` command above. This is a real model call, not a permission boundary.
 Press Escape to interrupt. `otto -c` continues the previous session in this folder.
 
 Prefer a browser? `otto web` opens the same sessions. Keep its local URL private.

@@ -1,6 +1,7 @@
 # Otto desktop
 
-The current app is an Electron window around `otto web`. It uses the same sessions, settings and model
+The current app uses [Electron](https://www.electronjs.org/docs/latest/) to show `otto web` in a desktop
+window. It uses the same sessions, settings and model
 connections as the terminal. See the [workbench guide](../docs/workbench.md) for files, Git, terminal and undo.
 The [Tauri design](../docs/architecture.md) is separate from this build.
 

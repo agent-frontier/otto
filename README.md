@@ -10,11 +10,12 @@
 <!-- otto:why -->
 Most projects take more than one try. Starting fresh helps, but it shouldn't mean losing what worked.
 
-Otto gives a model a Bash shell and a conversation it can edit. You set the goal. The model chooses how
-to get there, what to keep in context and which tools to build along the way.
+Otto gives a model Bash to run commands and a conversation it can edit. You set the goal.
+The model chooses how to get there, what to remember and which tools to build along the way.
 <!-- /otto:why -->
 
-[Project](https://agent-frontier.github.io/otto/) · [Wiki](docs/README.md) · [Safety](docs/security.md)
+[Project](https://agent-frontier.github.io/otto/) · [Search the wiki](https://agent-frontier.github.io/otto/wiki/)
+· [Glossary](docs/glossary.md) · [Safety](docs/security.md)
 
 [Español](README.es.md) · [Français](README.fr.md) · [日本語](README.ja.md) · [한국어](README.ko.md) ·
 [简体中文](README.zh-CN.md)
@@ -29,15 +30,17 @@ You get a result you can verify, not a long chat to untangle.
 <!-- otto:status -->
 | Status | What you can expect |
 |---|---|
-| Available now | Terminal and browser sessions, editable context, usage, checkpoints and an Electron workbench. |
-| Experimental | GitHub Copilot through the optional Python SDK adapter. |
-| Planned | Rust and Tauri, isolated parallel attempts, independent checks and shared lessons. |
+| Available now | Terminal, browser and desktop sessions, editable history, usage and file checkpoints. |
+| Experimental | Connect your GitHub Copilot subscription through an optional Python library. |
+| Planned | A native Windows app, isolated parallel attempts, independent checks and shared lessons. |
 <!-- /otto:status -->
 
 ## Start here
 
 <!-- otto:start -->
-Use Linux, macOS or WSL2 on Windows. You'll need Git and [uv](https://docs.astral.sh/uv/).
+Use a Linux or macOS terminal. On Windows, [WSL2](https://learn.microsoft.com/en-us/windows/wsl/install)
+runs Linux on your PC. Open its Linux terminal, not PowerShell. Install [Git](https://git-scm.com/downloads)
+to copy the project and [uv](https://docs.astral.sh/uv/) to set up Python.
 
 **Otto is not sandboxed.** Commands run with your permissions, without a prompt. Use a disposable
 environment for untrusted work. Trusting a folder controls which instructions load, not what Bash can do.
@@ -53,8 +56,8 @@ The last command prints `otto` and the version without calling a model. Don't in
 `otto` package from PyPI.
 <!-- /otto:start -->
 
-Choose a [connection](docs/usage.md#providers), or follow the [Copilot guide](docs/copilot.md)
-(Python 3.11+). Run `uv run otto` for a terminal session or `uv run otto web` for the browser.
+Choose a [model service](docs/usage.md#providers), or follow the [Copilot guide](docs/copilot.md)
+(Python 3.11+). Run `uv run --no-sync otto` for a terminal session or `uv run --no-sync otto web` for the browser.
 Otto uses `~/.otto` by default. It does not import another app's sessions or sign-in.
 
 ## Go deeper
@@ -62,7 +65,7 @@ Otto uses `~/.otto` by default. It does not import another app's sessions or sig
 From a checkout, `make build` produces the source archive and wheel in `dist/`. `make check` runs lint,
 the Python 3.9 runtime check and the offline core suite. Use `make help` for browser and desktop targets.
 
-- [Why Otto](docs/why.md) · [Wiggum loops](docs/wiggum.md) · [Learning and privacy](docs/learning.md)
+- [Why Otto](docs/why.md) · [How fresh attempts would work](docs/wiggum.md) · [Planned learning](docs/learning.md)
 - [Commands and shortcuts](docs/usage.md) · [Settings](docs/config.md) · [Gateways](docs/gateway.md)
 - [Browser](docs/web-ui.md) · [Workbench](docs/workbench.md) · [Desktop build](desktop/README.md) (Node 22.12+)
 - [Containers](docs/container.md) · [Editor integration](docs/acp.md) · [Contributing](CONTRIBUTING.md)
