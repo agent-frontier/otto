@@ -132,13 +132,17 @@ uv run pytest -q tests/test_web_composer.py tests/test_web_attachments.py tests/
 
 ### B2D - Generate the hero and social preview with assetgen
 - **Objective:** I3. Add a wide hero illustration and a 1280x640 social card built around the B2C bus.
-- **Files/areas:** docs/assets/, README.md
+- **Files/areas:** docs/assets/, README.md, docs/index.html, tests/test_brand_assets.py
 - **Validation:** `uv run --no-sync pytest -q tests/test_brand_assets.py`
 - **Acceptance:** At most 12 billed generations. Original art only. The social card carries the official SVG
   lockup rather than generated lettering. Compressed files that GitHub accepts.
-- **Blocker:** assetgen has no saved deployments in this Linux home. Run `assetgen configure` for FLUX.2-pro
-  and gpt-image-2; keys are entered at its hidden prompt, never by an agent.
-- **Status:** blocked
+- **Rugged review:** RUGGED (2026-12-17 UTC, Quick inline). Two FLUX.2-pro images, no people or lettering,
+  were mirrored so the bus faces the same way as the logo. The card's OTTO is the shipped wordmark path rendered by
+  resvg, with an Ubuntu tagline. The homepage's link previews now use the card.
+- **Evidence:** 2 of 12 generations used. Hero JPEG 1536x640, 193 KB; card PNG 1280x640, 325 KB. Brand, docs and
+  page source tests pass.
+- **Review:** Direct review under host small-diff rules.
+- **Status:** done
 
 ### C1D - Explain local Copilot policy blocks
 - **Objective:** Distinguish Otto's local policy refusal from a remote HTTP rejection and give safe recovery steps.

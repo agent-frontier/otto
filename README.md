@@ -5,6 +5,10 @@
   </picture>
 </p>
 
+<p align="center">
+  <img src="docs/assets/hero.jpg" alt="A yellow school bus with a lightning stripe on a desert highway at sunset">
+</p>
+
 # Otto
 
 <!-- otto:why -->

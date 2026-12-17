@@ -79,6 +79,15 @@ def test_readme_references_both_updated_headers_with_a_shared_cache_version():
     assert all((ROOT / url.split("?")[0]).is_file() for url in urls)
 
 
+def test_social_card_fits_github_and_the_readme_hero_ships():
+    card = (ROOT / "docs/assets/social-preview.png").read_bytes()
+    assert card[:8] == b"\x89PNG\r\n\x1a\n" and struct.unpack(">II", card[16:24]) == (1280, 640)
+    assert len(card) < 1_000_000                                       # GitHub refuses a larger social preview
+    assert "docs/assets/social-preview.png" in (ROOT / "docs/index.html").read_text()
+    assert 'src="docs/assets/hero.jpg"' in (ROOT / "README.md").read_text()
+    assert (ROOT / "docs/assets/hero.jpg").read_bytes()[:3] == b"\xff\xd8\xff"
+
+
 def test_readme_distinguishes_current_capabilities_from_the_roadmap():
     readme = (ROOT / "README.md").read_text()
     assert readme.index("\n# Otto\n") < readme.index("Available now") < readme.index("Planned")
