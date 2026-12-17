@@ -13,7 +13,7 @@ def test_installer_rejects_unrelated_remote_before_running_uv(tmp_path):
     invoked = tmp_path / "called"
     uv.write_text(f'#!/bin/sh\ntouch "{invoked}"\n')
     uv.chmod(0o755)
-    env = dict(os.environ, PATH=f"{tmp_path}:/usr/bin:/bin", FREEHAND_INSTALL_SPEC="https://example.invalid/other")
+    env = dict(os.environ, PATH=f"{tmp_path}:/usr/bin:/bin", OTTO_INSTALL_SPEC="https://example.invalid/other")
     result = subprocess.run(["sh", str(ROOT / "install.sh")], env=env, capture_output=True, text=True)
     assert result.returncode != 0
     assert "local checkout" in result.stderr
@@ -31,3 +31,18 @@ def test_release_routes_are_fork_only_and_opt_in():
     desktop = (ROOT / ".github/workflows/desktop-release.yml").read_text()
     assert "if: inputs.publish && github.repository == 'agent-frontier/otto'" in desktop
     assert "vars.OTTO_DESKTOP_RELEASES == 'enabled'" in desktop
+
+
+def test_new_home_does_not_discover_an_old_installation(tmp_path, monkeypatch):
+    from otto.runtime import auth
+
+    previous = tmp_path / ".freehand"
+    previous.mkdir()
+    (previous / "marker").write_text("unchanged")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("FREEHAND_HOME", str(previous))
+    monkeypatch.delenv("OTTO_HOME", raising=False)
+    assert auth.home() == tmp_path / ".otto"
+    assert list(previous.iterdir()) == [previous / "marker"]
+    monkeypatch.setenv("OTTO_HOME", str(tmp_path / "selected"))
+    assert auth.home() == tmp_path / "selected"

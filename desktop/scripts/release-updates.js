@@ -22,10 +22,10 @@ async function hashFile(file, algorithm, encoding) {
 }
 
 function assets(version) {
-  const mac = [`Freehand-${version}-mac.zip`, `Freehand-${version}-arm64-mac.zip`,
-    `Freehand-${version}.dmg`, `Freehand-${version}-arm64.dmg`];
-  const linux = [`Freehand-${version}.AppImage`, `freehand-desktop_${version}_amd64.deb`,
-    `freehand-desktop-${version}.x86_64.rpm`];
+  const mac = [`Otto-${version}-mac.zip`, `Otto-${version}-arm64-mac.zip`,
+    `Otto-${version}.dmg`, `Otto-${version}-arm64.dmg`];
+  const linux = [`Otto-${version}.AppImage`, `otto-desktop_${version}_amd64.deb`,
+    `otto-desktop-${version}.x86_64.rpm`];
   return { mac, linux };
 }
 
@@ -34,9 +34,9 @@ async function merge(input, output, { version, channel, macSigned }) {
   if (fs.existsSync(output)) throw new Error("Output directory must not already exist");
   const { mac, linux } = assets(version);
   const sources = [
-    ["Freehand-macos-15-intel", "latest-mac.yml", [mac[0], mac[2]]],
-    ["Freehand-macos-15", "latest-mac.yml", [mac[1], mac[3]]],
-    ["Freehand-ubuntu-24.04", "latest-linux.yml", linux],
+    ["Otto-macos-15-intel", "latest-mac.yml", [mac[0], mac[2]]],
+    ["Otto-macos-15", "latest-mac.yml", [mac[1], mac[3]]],
+    ["Otto-ubuntu-24.04", "latest-linux.yml", linux],
   ];
   const entries = new Map(), copies = new Map(), metadata = new Map();
   for (const [directory, manifest, expected] of sources) {
@@ -72,8 +72,8 @@ async function merge(input, output, { version, channel, macSigned }) {
   for (const [manifest, names] of [["latest-mac.yml", mac], ["latest-linux.yml", linux]]) {
     const original = metadata.get(manifest);
     const info = { version, files: names.map((name) => entries.get(name)), path: names[0],
-      sha512: entries.get(names[0]).sha512, freehandUpdateChannel: channel,
-      ...(manifest === "latest-mac.yml" ? { freehandMacSigned: macSigned } : {}) };
+      sha512: entries.get(names[0]).sha512, ottoUpdateChannel: channel,
+      ...(manifest === "latest-mac.yml" ? { ottoMacSigned: macSigned } : {}) };
     for (const key of ["releaseDate", "releaseName", "releaseNotes", "minimumSystemVersion", "stagingPercentage"]) {
       if (original[key] !== undefined) info[key] = original[key];
     }
@@ -115,8 +115,8 @@ function publish(directory, { version, channel, macSigned, commit, enabled }, ru
   }
   for (const manifest of ["latest-mac.yml", "latest-linux.yml"]) {
     const info = yaml.load(fs.readFileSync(path.join(directory, manifest), "utf8"));
-    if (info.version !== version || info.freehandUpdateChannel !== channel
-      || (manifest === "latest-mac.yml" && info.freehandMacSigned !== macSigned)) {
+    if (info.version !== version || info.ottoUpdateChannel !== channel
+      || (manifest === "latest-mac.yml" && info.ottoMacSigned !== macSigned)) {
       throw new Error("Release metadata does not match publishing settings");
     }
   }
@@ -126,7 +126,7 @@ function publish(directory, { version, channel, macSigned, commit, enabled }, ru
     notes.push("macOS previews are ad-hoc signed, not notarized. Install manually; no in-place Mac updates.");
   }
   gh(["release", "create", tag, ...files, "--repo", REPO, "--draft", "--target", commit,
-    "--title", `Freehand ${version}`, "--notes",
+    "--title", `Otto ${version}`, "--notes",
     notes.join("\n\n"),
     ...(channel === "preview" ? ["--prerelease"] : [])]);
 }

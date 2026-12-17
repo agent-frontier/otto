@@ -1,7 +1,7 @@
 """Withdrawing a queued follow-up must preserve messages with identical text and their images."""
 from __future__ import annotations
 
-from freehand import session
+from otto import session
 import test_server as api
 
 client = api.client

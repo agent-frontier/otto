@@ -8,8 +8,8 @@ import threading
 import pytest
 
 from browser_ui import key
-from freehand import session
-from freehand.control import Controller
+from otto import session
+from otto.control import Controller
 from test_web_images import assert_fitted
 import test_web_timeline as timeline
 

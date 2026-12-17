@@ -5,7 +5,7 @@ import re
 
 import pytest
 
-from freehand import __version__
+from otto import __version__
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github" / "workflows"
@@ -87,7 +87,8 @@ def test_desktop_build_node_requirement_matches_the_toolchain_and_docs():
     for name in ("README.md", "README.zh-CN.md", "desktop/README.md"):
         source = (ROOT / name).read_text()
         assert "Node 22.12" in source
-        assert "coming soon" in source and "Linux" in source
+        assert "coming soon" not in source
+        assert "Windows" in source and "Linux" in source and "WSL2" in source
 
 
 def test_workflows_declare_least_privilege_permissions_and_pin_third_party_actions():
@@ -165,7 +166,7 @@ def test_packaging_uses_validated_sources_and_smoke_tests_the_native_bundle_inst
     for command in ("npm_audit.py", "npm run test:build-deps", "npm run bundle:cli", "npx electron-builder"):
         assert command in package
     bundle = (ROOT / "desktop" / "scripts" / "bundle-cli.sh").read_text()
-    assert 'FREEHAND_HOME="$(mktemp -d)" desktop/runtime/freehand/freehand --version' in bundle
+    assert 'OTTO_HOME="$(mktemp -d)" desktop/runtime/otto/otto --version' in bundle
 
 
 def test_desktop_publishing_joins_all_platforms_and_never_lets_builders_upload():
@@ -175,7 +176,7 @@ def test_desktop_publishing_joins_all_platforms_and_never_lets_builders_upload()
     assert "contents: write" not in package and "GH_TOKEN" not in package
     assert "npm run test:updates" in package
     assert "forceCodeSigning=true" in package and "stapler validate" in package
-    assert "freehandUpdateChannel" in package and "freehandMacSigned" in package
+    assert "ottoUpdateChannel" in package and "ottoMacSigned" in package
     assert "options: [preview, stable]" in source and "default: preview" in source
     assert "group: desktop-release" in source and "cancel-in-progress: false" in source
     publishing = job(source, "publish")
@@ -189,13 +190,13 @@ def test_desktop_publishing_joins_all_platforms_and_never_lets_builders_upload()
 
 def test_desktop_checks_use_persisted_channel_and_rosetta_architecture():
     source = (ROOT / "desktop/main.js").read_text()
-    assert 'metadata.freehandUpdateChannel' in source
-    assert 'metadata.freehandMacSigned === true' in source
+    assert 'metadata.ottoUpdateChannel' in source
+    assert 'metadata.ottoMacSigned === true' in source
     assert 'app.runningUnderARM64Translation ? "arm64" : process.arch' in source
     assert '"package-type"' in source and 'process.env.APPIMAGE' in source
     package = json.loads((ROOT / "desktop/package.json").read_text())
-    assert package["freehandUpdateChannel"] == "preview"
-    assert package["freehandMacSigned"] is False
+    assert package["ottoUpdateChannel"] == "preview"
+    assert package["ottoMacSigned"] is False
     assert package["build"]["publish"][0]["channel"] == "latest"
 
 
@@ -203,7 +204,7 @@ def test_linux_desktop_release_builds_and_collects_rpm_alongside_existing_format
     package = json.loads((ROOT / "desktop" / "package.json").read_text())
     assert package["build"]["linux"]["target"] == ["AppImage", "deb", "rpm"]
     assert package["homepage"] == "https://github.com/agent-frontier/otto"
-    assert package["build"]["linux"]["maintainer"] == "Microsoft Corporation"
+    assert package["build"]["linux"]["maintainer"] == "Otto contributors"
     assert package["build"]["publish"] == [{
         "provider": "github", "owner": "agent-frontier", "repo": "otto", "releaseType": "draft", "channel": "latest",
     }]

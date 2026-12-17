@@ -31,21 +31,21 @@ def test_desktop_service_recovery(script):
 
 def test_packaging_includes_cli_and_signed_release_configuration():
     data = json.loads((ROOT / "desktop" / "package.json").read_text())
-    assert data["build"]["extraResources"][0]["to"] == "freehand"
+    assert data["build"]["extraResources"][0]["to"] == "otto"
     assert data["build"]["appId"] == "io.github.agent-frontier.otto"
     assert not data["build"]["mac"]["notarize"] and data["build"]["mac"]["hardenedRuntime"]
     assert data["build"]["mac"]["identity"] is None
     assert data["dependencies"]["electron-updater"]
     assert "bundle:cli" in data["scripts"]["dist"]
     source = (ROOT / "desktop" / "main.js").read_text()
-    assert source.index('"freehand", "freehand"') < source.index('const dirs =')
+    assert source.index('"otto", "otto"') < source.index('const dirs =')
     updates = (ROOT / "desktop" / "updates.js").read_text()
     assert "updates.js" in data["build"]["files"]
     assert 'autoUpdater.autoDownload = false' in updates
     assert 'autoUpdater.autoInstallOnAppQuit = false' in updates
     assert 'event.sender === win?.webContents' in source
     assert 'if (DEVELOPMENT) return' in source
-    assert 'extraMetadata.freehandDevelopment=true' in (ROOT / "desktop/scripts/dev-app.js").read_text()
+    assert 'extraMetadata.ottoDevelopment=true' in (ROOT / "desktop/scripts/dev-app.js").read_text()
 
 
 def test_the_window_appears_with_its_first_frame_not_as_an_empty_window_before_it():

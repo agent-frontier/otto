@@ -1,15 +1,15 @@
 {
-  "name": "freehand-desktop",
-  "productName": "Freehand",
+  "name": "otto-desktop",
+  "productName": "Otto",
   "version": "0.1.5",
-  "description": "A local-first AI workbench with a bundled Freehand CLI.",
+  "description": "A local-first AI workbench with a bundled Otto CLI.",
   "homepage": "https://github.com/agent-frontier/otto",
   "license": "MIT",
   "private": true,
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "smoke": "FREEHAND_DESKTOP_SMOKE=1 electron .",
+    "smoke": "OTTO_DESKTOP_SMOKE=1 electron .",
     "app": "npm run bundle:cli && node scripts/dev-app.js",
     "dist": "npm run bundle:cli && electron-builder --publish never",
     "bundle:cli": "sh scripts/bundle-cli.sh",
@@ -51,7 +51,7 @@
     "linux": {
       "icon": "build/icon.png",
       "category": "Development",
-      "maintainer": "Microsoft Corporation",
+      "maintainer": "Otto contributors",
       "target": [
         "AppImage",
         "deb",
@@ -60,8 +60,8 @@
     },
     "extraResources": [
       {
-        "from": "runtime/freehand",
-        "to": "freehand",
+        "from": "runtime/otto",
+        "to": "otto",
         "filter": [
           "**/*"
         ]
@@ -81,7 +81,7 @@
     "electron-updater": "^6.6.2",
     "semver": "^7.8.6"
   },
-  "author": "Microsoft Corporation",
+  "author": "Otto contributors",
   "overrides": {
     "minimatch@>=7 <11.0.1": "^11.0.10",
     "semver@>=7 <7.8.6": "$semver",
@@ -91,6 +91,6 @@
     "node": ">=22.12.0"
   },
   "ottoUpdatesEnabled": false,
-  "freehandUpdateChannel": "preview",
-  "freehandMacSigned": false
+  "ottoUpdateChannel": "preview",
+  "ottoMacSigned": false
 }

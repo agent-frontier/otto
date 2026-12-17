@@ -5,7 +5,7 @@ const os = require("node:os");
 const path = require("node:path");
 const vm = require("node:vm");
 const { install } = require("../desktop/development");
-const root = fs.mkdtempSync(path.join(os.tmpdir(), "freehand-ui-source-"));
+const root = fs.mkdtempSync(path.join(os.tmpdir(), "otto-ui-source-"));
 
 async function check() {
   fs.writeFileSync(path.join(root, "index.html"), "current page");
@@ -76,24 +76,24 @@ async function check() {
   assert.equal(await upstream.text(), "data: hi\n");
 
   const main = fs.readFileSync(path.join(__dirname, "..", "desktop", "main.js"), "utf8");
-  const accessible = new Set(["/repo/.venv/bin/freehand", "/resources/freehand/freehand", "/installed/freehand"]);
+  const accessible = new Set(["/repo/.venv/bin/otto", "/resources/otto/otto", "/installed/otto"]);
   const context = vm.createContext({ __dirname: "/repo/desktop", path, os, app: { isPackaged: false },
     process: { env: { PATH: "/installed" }, platform: "darwin", resourcesPath: "/resources" },
     fs: { constants: { X_OK: 1 }, accessSync(file) { if (!accessible.has(file)) throw new Error("missing"); } },
     readState: () => ({}),
   });
-  vm.runInContext(main.slice(main.indexOf("function findFreehand()"), main.indexOf("const statePath =")), context);
-  const cli = () => vm.runInContext("findFreehand()", context);
-  assert.equal(cli(), "/repo/.venv/bin/freehand");
-  context.process.env.FREEHAND_BIN = "/explicit/freehand";
-  assert.equal(cli(), "/explicit/freehand");
-  delete context.process.env.FREEHAND_BIN;
+  vm.runInContext(main.slice(main.indexOf("function findOtto()"), main.indexOf("const statePath =")), context);
+  const cli = () => vm.runInContext("findOtto()", context);
+  assert.equal(cli(), "/repo/.venv/bin/otto");
+  context.process.env.OTTO_BIN = "/explicit/otto";
+  assert.equal(cli(), "/explicit/otto");
+  delete context.process.env.OTTO_BIN;
   context.app.isPackaged = true;
-  assert.equal(cli(), "/resources/freehand/freehand");
+  assert.equal(cli(), "/resources/otto/otto");
   context.app.isPackaged = false;
-  accessible.delete("/repo/.venv/bin/freehand");
-  accessible.delete("/resources/freehand/freehand");
-  assert.equal(cli(), "/installed/freehand");
+  accessible.delete("/repo/.venv/bin/otto");
+  accessible.delete("/resources/otto/otto");
+  assert.equal(cli(), "/installed/otto");
 
   let setShortcuts, remembered;
   const shortcuts = vm.createContext({ trusted: () => true, buildMenu() {},
