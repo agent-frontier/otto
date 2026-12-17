@@ -2638,6 +2638,9 @@ class Interactive:
         if pick == 4:
             import argparse
             from otto.runtime import copilot
+            if not copilot.available():
+                self.say(copilot.INSTALL, "warn")
+                return not missing
             # The question `otto login copilot` asks, put before any device code is shown.
             if self.select("Keep the GitHub sign-in in a file?", [("Continue", "shows a GitHub device code next"),
                                                                  ("Cancel", "nothing is saved")],

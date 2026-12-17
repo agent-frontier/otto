@@ -20,7 +20,10 @@ except ImportError:
     import pylaunch
 
 IDLE_SECONDS = 60
-INSTALL = "Install Copilot support with Python 3.11+: run `uv sync --python 3.12 --extra copilot` in the Otto checkout."
+INSTALL = ("Install Copilot support with Python 3.11+ from the Otto checkout:\n"
+           "  Installed command: run `make install`, then `otto login copilot`.\n"
+           "  Checkout only: run `uv sync --locked --python 3.12 --extra dev --extra copilot`, "
+           "then `uv run --no-sync otto login copilot`.")
 
 
 class CopilotError(Exception):

@@ -64,6 +64,29 @@ def test_missing_sdk_or_auth_has_actionable_error(monkeypatch):
         copilot.Bridge().request("status")
 
 
+@pytest.mark.parametrize("terminal, flags", [(True, []), (False, []), (False, ["--allow-plaintext"])])
+def test_cli_missing_sdk_stops_before_storage_consent(terminal, flags, monkeypatch, capsys, isolated_home):
+    session.save_setting("provider", "anthropic")
+    monkeypatch.setattr(copilot, "available", lambda: False)
+    monkeypatch.setattr(cli.sys.stdin, "isatty", lambda: terminal)
+    monkeypatch.setattr("builtins.input", lambda prompt: pytest.fail("unexpected consent prompt"))
+    monkeypatch.setattr(copilot, "invoke", lambda *a, **kw: pytest.fail("unexpected adapter call"))
+    assert cli.main(["login", "copilot", "--default", *flags]) == 1
+    out = capsys.readouterr()
+    assert not out.out and "make install" in out.err and "uv sync" in out.err and "--extra copilot" in out.err
+    assert session.read_settings()["provider"] == "anthropic"
+    assert not (isolated_home / "copilot-status.json").exists()
+
+
+def test_tui_missing_sdk_explains_repair_without_a_second_prompt(monkeypatch):
+    monkeypatch.setattr(copilot, "available", lambda: False)
+    choices, messages = iter([4]), []
+    app = NS(agent=NS(cfg={"provider": "copilot"}), select=lambda *a, **kw: next(choices),
+             say=lambda message, *a: messages.append(message))
+    assert not ui.Interactive.login(app)
+    assert messages == [copilot.INSTALL]
+
+
 def test_failed_login_does_not_change_default(monkeypatch, capsys):
     session.save_setting("provider", "anthropic")
     def fail(*args, **kwargs):

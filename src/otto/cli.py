@@ -222,6 +222,9 @@ def remote_sign_in(port: int = auth.DEFAULT_PORT) -> str | None:
 
 def login_copilot(args: argparse.Namespace) -> int:
     from otto.runtime import copilot
+    if not copilot.available():
+        print(copilot.INSTALL, file=sys.stderr)
+        return 1
     if not getattr(args, "allow_plaintext", False):
         # Asked before the device code, so that an authorization on GitHub is never thrown away by a later "no".
         print(copilot.storage_notice())
