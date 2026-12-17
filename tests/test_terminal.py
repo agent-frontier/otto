@@ -107,17 +107,17 @@ def test_the_spectrum_is_for_the_mark_and_the_context_bar_is_one_calm_colour():
 def test_the_welcome_shows_the_bus_and_falls_back_to_words(tmp_path, monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "sk-in-the-environment")
     app = ui.Interactive(session.create(tmp_path, interactive=True), tmp_path, pt_output=DummyOutput())
-    for width in (57, 80):
+    assert brand.WIDTH <= 14 and len(brand.MARK) == 4
+    for width in (40, 57, 80):
         buf = io.StringIO()
         app.print_banner(Console(file=buf, force_terminal=False, width=width))
         lines = buf.getvalue().splitlines()
-        assert len(lines) == max(len(brand.MARK), 6) and all(get_cwidth(line) <= width for line in lines)
+        assert len(lines) == len(brand.MARK) and all(get_cwidth(line) <= width for line in lines)
         assert all(mark in line for mark, line in zip(brand.MARK, lines))
-        assert "Otto  v" in lines[1] and lines[2].endswith("A goal, not a script.")
-        assert "gpt-6.1-sol" in lines[4] and "sandbox" not in lines[4] and lines[5].strip()
+        assert "Otto  v" in lines[0] and lines[1].endswith("A goal, not a script.")
+        assert "gpt-6.1-sol" in lines[2] and "sandbox" not in lines[2] and lines[3].strip()
         # Three windows and two wheels stay recognizable without color.
-        assert lines[3].count("|___|") == 3
-        assert sum(line.count("/ o \\") for line in lines) == 2 and sum(line.count("\\___/") for line in lines) == 2
+        assert lines[1].count("[]") == 3 and lines[3].count("(o)") == 2
 
     quiet = brand.slogan(DARK)                                                   # grey and slanted: no rainbow text
     assert not quiet.spans and quiet.style.italic and quiet.style.color.triplet.hex == DARK["dim"].lower()
@@ -128,14 +128,14 @@ def test_the_welcome_shows_the_bus_and_falls_back_to_words(tmp_path, monkeypatch
         mark = brand.mark(palette)
         assert all(row.plain.isascii() and get_cwidth(row.plain) == brand.WIDTH for row in mark)
         assert mark[0].style.color.triplet.hex == palette["s1"].lower()
-        # As in the logo: dark glass, wheels and headlamp, an orange stripe, and amber hubs on the amber body.
+        # As in the logo: dark glass and wheels, an orange stripe, and amber hubs on the amber body.
         glass, stripe, body = palette["text"].lower(), palette["s2"].lower(), palette["s1"].lower()
-        assert ink(mark[2], 3) == ink(mark[4], 28) == ink(mark[6], 4) == glass and ink(mark[4], 1) == stripe
-        assert ink(mark[5], 6) == ink(mark[2], 22) == ink(mark[0], 2) == body
+        assert ink(mark[1], 2) == ink(mark[3], 4) == glass and ink(mark[2], 5) == stripe
+        assert ink(mark[3], 3) == ink(mark[2], 12) == ink(mark[0], 2) == body
 
     words = "\n".join(t.plain for t in brand.banner(DARK, "1.0", [Text("about")], drawn=False))
     samples = [words]
-    for width in (30, 40, 56):
+    for width in (30, 39):
         narrow = io.StringIO()
         app.print_banner(Console(file=narrow, force_terminal=False, width=width))
         samples.append(narrow.getvalue())

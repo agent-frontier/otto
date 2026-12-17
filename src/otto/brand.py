@@ -1,44 +1,27 @@
 """Otto's bus and a plain-text welcome for narrow terminals."""
 from __future__ import annotations
 
-from itertools import groupby
-
 from rich.style import Style
 from rich.text import Text
 
-# The logo's school bus from the side: three windows, a raked windshield over the hood, a lightning stripe, a
-# headlamp and two wheels set halfway into the body.
-MARK = ["  __________________",
-        " /  ___   ___   ___  \\",
-        "|  |   | |   | |   |  \\",
-        "|  |___| |___| |___|   \\______",
-        "|=========/=================[]|",
-        "|___/ o \\______________/ o \\__|",
-        "    \\___/              \\___/"]
-# The colour of each cell, as in the logo: an amber body (blank), an orange stripe (s) and dark glass, wheels and
-# headlamp (g) in the text colour. The hubs stay amber.
-INK = ["",
-       "    ggg   ggg   ggg",
-       "   ggggg ggggg ggggg",
-       "   ggggg ggggg ggggg",
-       " sssssssssssssssssssssssssssgg",
-       "    g   g              g   g",
-       "    ggggg              ggggg"]
+MARK = [" .--------.",
+        "| [] [] [] \\__",
+        "|====/======o|",
+        "'-(o)----(o)-'"]
 WIDTH = max(len(row) for row in MARK)
 NAME = "Otto"
 SLOGAN = "A goal, not a script."
 
 
 def mark(p: dict[str, str]) -> list[Text]:
-    paint = {"s": p["s2"], "g": p["text"]}
+    body = Style(color=p["s1"], bold=True)
+    glass = Style(color=p["text"])
+    stripe = Style(color=p["s2"])
     rows = []
-    for line, inks in zip(MARK, INK):
-        row, start = Text(line.ljust(WIDTH), style=Style(color=p["s1"], bold=True)), 0
-        for ink, run in groupby(inks):
-            end = start + len(list(run))
-            if ink in paint:
-                row.stylize(Style(color=paint[ink]), start, end)
-            start = end
+    for line in MARK:
+        row = Text(style=body)
+        for ch in line.ljust(WIDTH):
+            row.append(ch, glass if ch in "[]()" else stripe if ch in "=/" else None)
         rows.append(row)
     return rows
 
@@ -53,9 +36,9 @@ def banner(p: dict[str, str], version: str, lines: list[Text], drawn: bool = Tru
     head = Text()
     head.append(NAME, style="bold")
     head.append(f"  v{version}", style="dim")
-    beside = [Text(), head, slogan(p), Text(), *lines]
+    beside = [head, slogan(p), *lines]
     if not drawn:
-        return [Text("  ") + row for row in beside[1:]]
+        return [Text("  ") + row for row in beside]
     drawing = mark(p) + [Text(" " * WIDTH)] * max(0, len(beside) - len(MARK))
     rows = []
     for i, row in enumerate(drawing):
