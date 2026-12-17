@@ -21,8 +21,8 @@ help: ## Show build and verification commands
 setup: ## Sync the locked Python development environment
 	$(UV) sync --locked --inexact --extra dev --python $(PYTHON)
 
-install: ## Install the otto command for your user from this checkout
-	$(UV) tool install --python $(PYTHON) --reinstall-package agent-frontier-otto .
+install: ## Install otto for your user with Copilot support on Python 3.11+
+	$(UV) tool install --python $(PYTHON) --reinstall-package agent-frontier-otto '.[copilot]'
 
 update: ## Fast-forward the current branch and reinstall Otto
 	git pull --ff-only

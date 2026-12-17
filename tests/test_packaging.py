@@ -154,7 +154,7 @@ def test_make_update_installs_the_checkout_only_after_a_successful_pull(tmp_path
 
     subprocess.run(["make", "install"], cwd=tmp_path, check=True)
     install, = calls.read_text().splitlines()
-    assert install.startswith("tool install ") and install.endswith(" .")
+    assert install.startswith("tool install ") and install.endswith(" .[copilot]")
     assert "--reinstall-package agent-frontier-otto" in install
 
     calls.unlink()

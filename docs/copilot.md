@@ -13,20 +13,25 @@ This integration uses the SDK's single-turn and history-import APIs. They are ex
 The optional adapter requires **Python 3.11 or newer**. The normal Otto runtime remains standard-library-only
 and Python 3.9-compatible; the SDK runs in a separate process.
 
-From this checkout:
+**Installed `otto` command:** From the updated Otto checkout, run `make install` to install or repair the
+command. `make update` includes Copilot support too. Both use Python 3.12 by default.
+
+```bash
+make install
+otto login copilot --default
+otto models --provider copilot
+```
+
+Without Make, use `uv tool install --python 3.12 --reinstall-package agent-frontier-otto '.[copilot]'` instead
+of `make install`.
+
+**Running from the checkout:** `uv sync` only changes the checkout's `.venv`, not the installed command.
 
 ```bash
 uv sync --locked --python 3.12 --extra dev --extra copilot
 uv run --no-sync otto login copilot --default
 uv run --no-sync otto models --provider copilot
 uv run --no-sync otto --provider copilot
-```
-
-For a standalone CLI built from this checkout:
-
-```bash
-uv tool install --python 3.12 '.[copilot]'
-otto login copilot --default
 ```
 
 First use downloads the SDK's pinned native runtime. To download it ahead of time, run
