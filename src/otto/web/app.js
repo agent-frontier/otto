@@ -3379,8 +3379,7 @@ const deleteSession = guard(async (id, title) => {
 
 const NEEDS_MODEL = "Connect a model to send this. Your message stays here until you do.";
 
-// *still*: the same page drawn again in place (after Settings changed), not a new session arriving: it does not write
-// itself again
+// Redrawing after a settings change should not replay the arrival.
 function welcome(still = false) {
   const box = el("div", "welcome");
   const brand = el("div", "welcome-brand");
@@ -3422,12 +3421,7 @@ function welcome(still = false) {
     box.append(setup);
     return box;
   }
-  const title = el("h2", "welcome-title welcome-tagline");
-  const lettering = el("img");
-  lettering.src = "welcome-tagline.svg";
-  lettering.alt = "A goal, not a script.";
-  title.append(lettering);
-  box.append(title);
+  box.append(el("h2", "welcome-title welcome-tagline", "A goal, not a script."));
   if (!still) window.ottoWelcomeMotion?.(box);
   if (view.overview) {                                // the next session's project, or its own persistent folder
     const where = el("button", "chip where");

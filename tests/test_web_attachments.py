@@ -132,12 +132,12 @@ def test_cards_and_brand_copy_survive_reload_and_fit_small_windows(attachments):
     page.wait_for("typeof view !== 'undefined' && view.files.length === 2 && "
                   "Boolean(document.querySelector('.file-card-preview')?.naturalWidth)")
     assert page.eval("input.value") == ""
-    page.wait_for("Boolean(document.querySelector('.welcome-tagline img')?.naturalWidth)")
-    assert page.eval("document.querySelector('.welcome-title img').alt") == "A goal, not a script."
+    page.wait_for("Boolean(document.querySelector('.welcome-brand img.on-dark')?.naturalWidth)")
+    assert page.eval("document.querySelector('.welcome-tagline').textContent") == "A goal, not a script."
     for language in ("en", "zh"):
         page.eval(f"ottoLanguage({json.dumps(language)})")
         if language == "zh":
-            assert page.eval("document.querySelector('.welcome-title img').alt") == "A goal, not a script."
+            assert page.eval("document.querySelector('.welcome-tagline').textContent") == "给出目标，不限定步骤。"
             assert "本地文件" in page.eval("document.querySelector('.file-card-meta').textContent")
         for width, height in [(1440, 900), (390, 844), (320, 620)]:
             page.set_viewport(width, height)

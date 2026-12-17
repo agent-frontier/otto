@@ -104,31 +104,34 @@ def test_the_spectrum_is_for_the_mark_and_the_context_bar_is_one_calm_colour():
         assert {c.fg for c in half[:12]} == {p["accent"].lower()} and {c.fg for c in half[12:24]} == {p["rule"]}
 
 
-def test_the_welcome_is_the_logos_f_the_name_and_the_slogan(tmp_path, monkeypatch):
+def test_the_welcome_shows_the_bus_and_falls_back_to_words(tmp_path, monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "sk-in-the-environment")
     app = ui.Interactive(session.create(tmp_path, interactive=True), tmp_path, pt_output=DummyOutput())
     buf = io.StringIO()
     app.print_banner(Console(file=buf, force_terminal=False, width=80))
     lines = buf.getvalue().splitlines()
     assert len(lines) == len(brand.MARK) and all(get_cwidth(line) <= 80 for line in lines)
-    assert all(mark in line for mark, line in zip(brand.MARK, lines))            # the f, a row each
+    assert all(mark in line for mark, line in zip(brand.MARK, lines))
     assert "Otto  v" in lines[1] and lines[2].endswith("A goal, not a script.")
     assert "gpt-6.1-sol" in lines[4] and "sandbox" not in lines[4] and lines[5].strip()
-    assert all(len(a) == len(b) and all((x == " ") == (y == " ") for x, y in zip(a, b))
-               for a, b in zip(brand.MARK, brand.ALONG))                         # a place on the stroke for each cell
+    assert lines[-1].count("(o)") == 2
 
     quiet = brand.slogan(DARK)                                                   # grey and slanted: no rainbow text
     assert not quiet.spans and quiet.style.italic and quiet.style.color.triplet.hex == DARK["dim"].lower()
-    mark = brand.mark(LIGHT)
-    assert mark[3].spans[0].style.color.triplet.hex == meter.ramp(meter.spectrum(LIGHT), 1 / 35)   # the left tip
-    assert mark[3].spans[-1].style.color.triplet.hex == LIGHT["s8"].lower()                         # the right one
+    for palette in (LIGHT, DARK):
+        mark = brand.mark(palette)
+        assert all(get_cwidth(row.plain) == brand.WIDTH for row in mark)
+        assert mark[0].style.color.triplet.hex == palette["s1"].lower()
 
-    narrow = io.StringIO()
-    app.print_banner(Console(file=narrow, force_terminal=False, width=30))
     words = "\n".join(t.plain for t in brand.banner(DARK, "1.0", [Text("about")], drawn=False))
-    for text in (narrow.getvalue(), words):                                      # no room, or no braille: the words
+    samples = [words]
+    for width in (30, 39, 40):
+        narrow = io.StringIO()
+        app.print_banner(Console(file=narrow, force_terminal=False, width=width))
+        samples.append(narrow.getvalue())
+    for text in samples:
         assert "Otto" in text and "A goal, not a script." in text
-        assert not any(ch in text for row in brand.MARK for ch in row if ch != " ")
+        assert not any(row.strip() in text for row in brand.MARK)
 
 
 # ---- what a turn leaves on screen -------------------------------------------------------------------------------- #

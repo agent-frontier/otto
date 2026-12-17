@@ -1752,16 +1752,9 @@ dialog:not(.settings):not(.rewind-dialog) .row .btn.danger { background: var(--r
 dialog:not(.settings):not(.rewind-dialog) .row .btn.danger:hover { background: color-mix(in srgb, var(--red) 86%,
   black); }
 
-/* The README lettering is outlined, so it stays identical offline on every platform. */
 .welcome-brand { width: min(300px, 70%); margin: 0 auto 22px; }
 .welcome-brand img { width: 100%; height: auto; }
-.welcome-tagline { width: min(390px, 90%); margin: 0 auto 12px; }
-.welcome-tagline img { display: block; width: 100%; height: auto; }
-/* welcome-motion.js: a drawing over the logo and the lettering while they are written, the images hidden under it */
-.welcome-brand, .welcome-tagline { position: relative; }
-.welcome-brand.writing > img, .welcome-tagline.writing > img { visibility: hidden; }
-.welcome-motion { position: absolute; left: 0; top: 0; width: 100%; height: auto; overflow: visible;
-                  pointer-events: none; }
+.welcome-tagline { margin: 0 auto 16px; font-size: clamp(18px, 2vw, 26px); text-wrap: balance; }
 
 .turn.live > summary > .shimmer { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 

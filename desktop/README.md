@@ -94,8 +94,8 @@ npm run dist       # dmg and zip on macOS, AppImage, deb and rpm on Linux, in de
 
 `build/icon.png` is the logo's square icon, edge to edge, for Linux and Windows. `build/icon-mac.png` is the same
 icon at 824 of 1024 pixels with a soft shadow, the margin every macOS icon has: without it the Dock's icon looks
-larger than its neighbours. Both are generated from `src/otto/web/favicon.svg`;
-regenerate them from the repository root with `uv run --no-project desktop/scripts/render-icons.py`.
+larger than its neighbours. Run `make brand` from the repository root to regenerate the web and README
+logos from `assets/brand/bus.svg`, then both desktop icons from the generated favicon.
 
 For signed distribution, supply your Developer ID and notarization credentials and run the explicit release
 workflow described below. Locally built installers default to the preview channel and manual macOS updates;

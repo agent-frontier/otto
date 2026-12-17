@@ -430,9 +430,11 @@ def test_streamed_text_blocks_share_markdown_fences(page, motion):
     assert page.eval("log.querySelector('.say.final').dataset.raw") == source
 
 
-def test_welcome_tagline_is_valid_svg():
+def test_welcome_logo_has_accessible_name_in_both_themes():
     from xml.etree import ElementTree
 
-    root = ElementTree.parse(server.WEB / "welcome-tagline.svg").getroot()
-    assert root.tag == "{http://www.w3.org/2000/svg}svg"
-    assert root.get("viewBox")
+    for theme in ("light", "dark"):
+        root = ElementTree.parse(server.WEB / f"logo-on-{theme}.svg").getroot()
+        assert root.tag == "{http://www.w3.org/2000/svg}svg"
+        assert root.get("viewBox")
+        assert root.get("aria-label") == "Otto"

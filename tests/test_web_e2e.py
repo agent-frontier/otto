@@ -1125,7 +1125,7 @@ def test_web_e2e_the_opening_animation_is_on_the_chosen_theme(tmp_path, isolated
 
 def test_web_e2e_the_opening_animation_ends_as_the_sidebar_logo_and_plays_once_per_tab(
         tmp_path, isolated_home, chrome_page):
-    # Under automation the page opens straight away; a person sees the logo written once, landing on the sidebar's.
+    # Under automation the page opens straight away; a person sees the bus arrive once in the sidebar.
     srv = FakeResponses([])
     httpd = _serve_page(tmp_path, srv, chrome_page)
     try:
@@ -1136,9 +1136,8 @@ def test_web_e2e_the_opening_animation_ends_as_the_sidebar_logo_and_plays_once_p
         chrome_page.wait_for("!window.__beforeReload && Boolean(document.querySelector('#splash svg .mark path'))")
         assert chrome_page.eval("document.documentElement.classList.contains('splashing') && "
                                 "getComputedStyle(document.querySelector('#side .logo')).visibility === 'hidden'")
-        # half way through it is being written: the mark is a growing stroke, not the finished outline
-        chrome_page.wait_for("(() => { const p = document.querySelector('#splash .mark path'); "
-                             "return p && p.getAttribute('d').includes('A'); })()", timeout=5)
+        chrome_page.wait_for("document.querySelector('#splash .mark')?.getAttribute('transform')"
+                             "?.startsWith('translate(-')", timeout=2)
         # the flight: at its last frame the logo lies exactly over the sidebar's, which then takes its place
         chrome_page.eval("""(() => {
           const overlay = document.getElementById('splash'), remove = overlay.remove.bind(overlay);
@@ -1146,11 +1145,13 @@ def test_web_e2e_the_opening_animation_ends_as_the_sidebar_logo_and_plays_once_p
             const img = [...document.querySelectorAll('#side .logo img')].find(i => i.offsetWidth);
             const a = overlay.querySelector('svg').getBoundingClientRect(), b = img.getBoundingClientRect();
             window.landed = [a.left - b.left, a.top - b.top, a.width - b.width, a.height - b.height];
+            window.fadeAcceptsInput = getComputedStyle(overlay).pointerEvents === 'none';
             remove();
           };
         })()""")
         chrome_page.wait_for("!document.getElementById('splash')", timeout=8)
         assert all(abs(d) < 0.5 for d in chrome_page.eval("window.landed"))
+        assert chrome_page.eval("window.fadeAcceptsInput")
         assert chrome_page.eval("!document.documentElement.classList.contains('splashing') && "
                                 "getComputedStyle(document.querySelector('#side .logo')).visibility === 'visible'")
         chrome_page.eval("window.__beforeReload = 1; location.reload()")

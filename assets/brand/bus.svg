@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 80" role="img" aria-label="Otto bus">
+  <g class="mark">
+    <path fill="#ffb52d" stroke="#142636" stroke-width="4" stroke-linejoin="round"
+          d="M5 58V20Q5 7 18 7H88Q100 7 104 19L114 44V57Q114 63 108 63H12Q5 63 5 58Z"/>
+    <path fill="#ffdb70" d="M9 18Q10 10 19 10H87Q96 10 99 18Z"/>
+    <path fill="#ef762e" d="M7 49H112V57Q112 61 107 61H12Q7 61 7 57Z"/>
+    <path fill="#142636" d="M13 23Q13 19 17 19H36V41H13ZM42 19H64V41H42ZM70 19H94Q98 19 100 25L106 41H70Z"/>
+    <path fill="#9ae3d8" d="M17 23H32V37H17ZM46 23H60V37H46ZM74 23H94Q96 23 97 26L101 37H74Z"/>
+    <path fill="#e2fff6" d="M17 23H29L17 35ZM46 23H58L46 35ZM74 23H87L74 36Z"/>
+    <path fill="#142636" d="M8 46H112V50H8Z"/>
+    <rect x="100" y="51" width="12" height="6" rx="3" fill="#fff6d8"/>
+    <g fill="#142636" stroke="#fff2cf" stroke-width="3">
+      <circle cx="30" cy="61" r="13"/>
+      <circle cx="87" cy="61" r="13"/>
+    </g>
+    <g fill="#ffbd34">
+      <circle cx="30" cy="61" r="5"/>
+      <circle cx="87" cy="61" r="5"/>
+    </g>
+  </g>
+</svg>
