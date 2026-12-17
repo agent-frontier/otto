@@ -1,7 +1,8 @@
 # Native architecture
 
 **Under design, not a shopping list.** To try Otto today, follow [Start here](start.md).
-The current desktop uses [Electron](https://www.electronjs.org/docs/latest/) to put the same Python
+The [native SDK check](build.md#native-sdk-development-check) can start the runtime offline. It does not
+replace the current app. The desktop uses [Electron](https://www.electronjs.org/docs/latest/) to put the same Python
 service as `otto web` in a window. The new design separates the window from the program that runs tasks.
 
 ## Where would my task run?

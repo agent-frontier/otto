@@ -1,0 +1,12 @@
+{
+  "copilot": {
+    "version": "1.0.128",
+    "linux-x64": {
+      "archive": "github-copilot-1.0.128-linux-x64.tgz",
+      "sha256": "8d7d5fbdf31a980934db9565c66f781eb057ab4b8aabfad62f828f5d3caa0d5b",
+      "library_sha256": "aef437f6c1534370102518f26e54384f5dc33bdcbf73c3d66a1eb9a2ddcc5310",
+      "launcher_sha256": "0c46558fb0fac0bb76ae1caca25b0c149a606f2a93aee200fe452ea7e69e091a",
+      "license_sha256": "b9680937e10425bf19862908856c16ed274e6b81a1368bd62be7a757eab21628"
+    }
+  }
+}

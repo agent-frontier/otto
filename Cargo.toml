@@ -1,0 +1,19 @@
+[workspace]
+resolver = "3"
+members = ["crates/otto-components", "crates/otto-sdk", "xtask"]
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.94"
+license = "MIT"
+repository = "https://github.com/agent-frontier/otto"
+publish = false
+
+[workspace.dependencies]
+copilot-sdk = { version = "=2.0.15", default-features = false, features = ["local-runtime"] }
+otto-components = { path = "crates/otto-components" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }

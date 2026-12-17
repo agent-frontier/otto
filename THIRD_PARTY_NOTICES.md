@@ -3,6 +3,11 @@
 This repository incorporates or derives from the following third-party open-source works, whose licenses and notices
 are reproduced below. Runtime dependencies installed separately via PyPI or npm are governed by their own licenses.
 
+The native development check uses the [Microsoft Copilot SDK for Rust](https://github.com/microsoft/copilot-sdk)
+and obtains an unmodified platform distribution from [GitHub Copilot CLI](https://github.com/github/copilot-cli).
+The runtime is not part of Otto's MIT license. Its own `package/LICENSE.md` and bundled notices govern
+its use and redistribution. The download is verified locally and is not checked into this repository.
+
 ---
 
 ## 1. `@lobehub/icons-static-svg` and `models.dev`

@@ -1,6 +1,7 @@
 .DEFAULT_GOAL := help
 
 UV ?= uv
+CARGO ?= cargo
 PYTHON ?= 3.12
 SHARDS ?= 3
 PYTEST_ARGS ?=
@@ -11,6 +12,7 @@ SHARD = $(RUN) python .github/scripts/ci.py parallel --shards $(TEST_SHARDS) -- 
 
 .PHONY: help setup build run lint runtime-check test browser check brand desktop-deps desktop-check desktop
 .PHONY: site site-check serve
+.PHONY: web copilot-web native-setup native-check
 
 help: ## Show build and verification commands
 	@awk -F ':.*## ' '/^[a-z][a-z-]*:.*## / {printf "  make %-16s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -23,6 +25,12 @@ build: setup ## Build a source archive and wheel in dist/
 
 run: setup ## Start Otto from this checkout
 	$(RUN) otto $(ARGS)
+
+web: setup ## Start the local browser workbench and print its private URL
+	$(RUN) otto web --no-open
+
+copilot-web: ## Start the workbench with the optional Python Copilot adapter
+	$(UV) run --locked --python $(PYTHON) --extra copilot otto web --no-open
 
 lint: setup ## Check Python and JavaScript sources
 	$(RUN) pyflakes src tests .github/scripts
@@ -53,6 +61,14 @@ site-check: setup site ## Validate the actual site and wiki in a local browser
 
 serve: site ## Preview at http://127.0.0.1:8080/otto/
 	$(UV) run --no-project --python $(PYTHON) python -m http.server 8080 --bind 127.0.0.1 --directory build/pages
+
+native-setup: ## Fetch and verify the pinned Copilot runtime on x86-64 Linux or WSL2
+	$(CARGO) xtask prepare sdk
+
+native-check: native-setup ## Start, ping and stop the real Rust SDK without a login or model call
+	$(CARGO) fmt --all -- --check
+	$(CARGO) clippy --locked --workspace --all-targets -- -D warnings
+	$(CARGO) test --locked -p otto-sdk --test native_boot
 
 desktop/node_modules/.package-lock.json: desktop/package.json desktop/package-lock.json
 	cd desktop && npm ci

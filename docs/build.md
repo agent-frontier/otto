@@ -27,8 +27,25 @@ installed [Copilot adapter](copilot.md).
 | `make desktop-check` | Check locked npm dependencies, the audit and update logic. |
 | `make desktop` | Package the [Electron desktop](../desktop/README.md) for this host. |
 | `make brand` | Regenerate logos and icons after editing `docs/assets/bus.svg`. |
+| `make web` | Start the current browser workbench and print the private URL. |
+| `make copilot-web` | Include the optional Python Copilot adapter when starting the workbench. |
 
 Override `PYTHON=3.12` or `SHARDS=3` on the Make command line. No target above publishes artifacts.
+
+## Native SDK development check
+
+This **developer check** is separate from the Python app. It is not a native chat client yet.
+Use x86-64 Linux or WSL2 with glibc, [Rust](https://rustup.rs/) 1.94 or newer, Cargo, rustfmt, Clippy,
+a C compiler, `pkg-config`, OpenSSL 3 development files, `curl` and `tar`.
+
+```sh
+make native-check
+```
+
+The first build downloads the official GitHub Copilot runtime to `build/components/`. `cargo xtask prepare sdk`
+checks the archive, native library, launcher and license against `release/components.lock`. Keep the package
+intact. A mismatch stops the build. A successful test starts the native SDK in a disposable home, verifies a
+ping and stops it. It doesn't sign in, send a prompt or run a shell command through the model.
 
 ## Website
 

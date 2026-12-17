@@ -28,6 +28,11 @@ The PyPI project named `otto` is unrelated.
 For a GitHub subscription, follow [GitHub Copilot](copilot.md) and skip the ChatGPT command below.
 For other services, see [providers](usage.md#providers). Model calls may cost money.
 
+**Just want to explore?** Run `make copilot-web` in the checkout. In Windows PowerShell, run
+`wsl -d Ubuntu -- bash -lc 'make copilot-web'` if your WSL distribution is named Ubuntu.
+Open the private URL printed in the terminal, then choose **Models → Add connection → GitHub Copilot**.
+Keep the URL to yourself. Press `Ctrl+C` in the terminal to stop the server.
+
 For **ChatGPT only**:
 
 ```sh
