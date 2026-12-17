@@ -14,7 +14,7 @@ Otto gives a model a Bash shell and a conversation it can edit. You set the goal
 to get there, what to keep in context and which tools to build along the way.
 <!-- /otto:why -->
 
-[Project](https://agent-frontier.github.io/otto/) · [Guides](docs/usage.md) · [Safety](docs/security.md)
+[Project](https://agent-frontier.github.io/otto/) · [Wiki](docs/README.md) · [Safety](docs/security.md)
 
 [Español](README.es.md) · [Français](README.fr.md) · [日本語](README.ja.md) · [한국어](README.ko.md) ·
 [简体中文](README.zh-CN.md)
@@ -62,6 +62,7 @@ Otto uses `~/.otto` by default. It does not import another app's sessions or sig
 From a checkout, `make build` produces the source archive and wheel in `dist/`. `make check` runs lint,
 the Python 3.9 runtime check and the offline core suite. Use `make help` for browser and desktop targets.
 
+- [Why Otto](docs/why.md) · [Wiggum loops](docs/wiggum.md) · [Learning and privacy](docs/learning.md)
 - [Commands and shortcuts](docs/usage.md) · [Settings](docs/config.md) · [Gateways](docs/gateway.md)
 - [Browser](docs/web-ui.md) · [Workbench](docs/workbench.md) · [Desktop build](desktop/README.md) (Node 22.12+)
 - [Containers](docs/container.md) · [Editor integration](docs/acp.md) · [Contributing](CONTRIBUTING.md)

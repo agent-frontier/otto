@@ -1,21 +1,11 @@
 # Contributing
 
-This project welcomes contributions and suggestions. Most contributions require you to agree to a Contributor License
-Agreement (CLA) declaring that you have the right to, and actually do, grant us the rights to use your contribution.
-For details, visit https://cla.opensource.microsoft.com.
-
-When you submit a pull request, a CLA bot will automatically determine whether you need to provide a CLA and decorate
-the PR appropriately (e.g., status check, comment). Simply follow the instructions provided by the bot. You will only
-need to do this once across all repos using our CLA.
-
-This project has adopted the [Microsoft Open Source Code of Conduct](https://opensource.microsoft.com/codeofconduct/).
-For more information see the [Code of Conduct FAQ](https://opensource.microsoft.com/codeofconduct/faq/) or contact
-[opencode@microsoft.com](mailto:opencode@microsoft.com) with any additional questions or comments.
+Otto is an independent fork. Start with the [project goals](docs/why.md), [contributor rules](AGENTS.md)
+and [code of conduct](CODE_OF_CONDUCT.md).
 
 ## Before you write code
 
-Open an issue first for anything larger than a small fix, and say what you intend to change. It saves you from
-writing something that will not be merged.
+For a large change, start a draft pull request explaining the user problem and how you will check the result.
 
 Otto has one design rule: **minimal for the model, complete for the human.**
 
@@ -26,17 +16,19 @@ Otto has one design rule: **minimal for the model, complete for the human.**
 - Changes to what the model sees (the system prompt in `src/otto/prompt.md`, the tool descriptions, the status
   line, harness notes) change benchmark behaviour. Such a pull request needs benchmark evidence that it helps.
 
+The planned Wiggum workflow is started by a person, outside the agent. It should not add tools to the model's
+session, decide how it must solve a task or silently change its instructions.
+
 ## Pull requests
 
 ```bash
-uv sync --extra dev
-uv run pyflakes src tests
-uv run pytest -q
+make setup
+make check
+make browser
 ```
 
-Both checks must pass. For faster local feedback, run `uv run pytest -q --suite=core`; real-browser tests run with
-`uv run pytest -q --suite=browser --require-browser`. The default command still runs everything. See
-[CI checks and troubleshooting](docs/ci.md) for partitions, failure artifacts and the required PR check.
+Use `make help` for the full list. While iterating, run `make test PYTEST_ARGS=tests/test_runtime.py`
+or `make browser PYTEST_ARGS=tests/test_web_composer.py`. See [CI](docs/ci.md) for failure diagnostics.
 
 Both suites must pass before merging code changes. In addition:
 
@@ -71,9 +63,7 @@ containers.
 
 ## Reporting bugs
 
-Use the bug template. Include the Otto version (`otto --version`), the operating system, the provider and
-model, and the steps to reproduce. `otto sessions export <id>` produces a web page of a session; check it for
-secrets before you attach it.
+See [support](SUPPORT.md) for what to include. Never attach a raw session or account file.
 
 Security problems are not reported in issues: see [SECURITY.md](SECURITY.md).
 

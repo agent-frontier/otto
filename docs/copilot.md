@@ -14,10 +14,10 @@ and Python 3.9-compatible; the SDK runs in a separate process.
 From this checkout:
 
 ```bash
-uv sync --python 3.12 --extra dev --extra copilot
-uv run otto login copilot --default
-uv run otto models --provider copilot
-uv run otto --provider copilot
+uv sync --locked --python 3.12 --extra dev --extra copilot
+uv run --no-sync otto login copilot --default
+uv run --no-sync otto models --provider copilot
+uv run --no-sync otto --provider copilot
 ```
 
 For a standalone CLI built from this checkout:

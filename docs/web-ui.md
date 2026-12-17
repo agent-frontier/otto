@@ -19,7 +19,7 @@ add model tools, change messages, or introduce automatic agent workflows.
   JPEG stays JPEG; other resized images become PNG (only the first frame of an animation is sent).
   For a service with a smaller limit, set `image_max_bytes` in the connection configuration or in its
   `model_options` entry for a particular model (1024 to 4000000 bytes).
-- The new-conversation page uses the README's outlined handwritten tagline beneath a large Otto logo.
+- The bus arrives once on startup. Press a key or click to skip it. Reduced motion shows the still logo.
 
 ## Files and code
 
@@ -93,7 +93,7 @@ add model tools, change messages, or introduce automatic agent workflows.
 - While the model works, its Working line stays at the foot of the turn and what it says comes in above it, the
   words at an even pace; when the turn ends, that folds into the line, which heads the turn as Worked for…, and
   the answer glides into place under it.
-- When **Settings → General → Progress updates** is enabled, bash requires a brief description, shown as the
+- Bash always requires a brief description. **Settings → General → Progress updates** shows it as the
   running status instead of Working and in Activity. It does not depend on reasoning summaries; the command and
   output are still available by expanding the work. The latest description stays through subsequent model calls,
   until another description or the turn ends; turns without descriptions keep the usual fallback.

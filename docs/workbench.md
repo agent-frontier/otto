@@ -41,7 +41,7 @@ See [web-ui.md](web-ui.md) for general interface behaviour and keyboard interact
 | Web preview | Connects to a local port you started in a terminal, with desktop/mobile widths and an open-in-browser link. Does not start servers automatically. |
 | Project migration | Copy or move files from a **No project** workspace into a project folder. The original conversation and context remain unchanged; the target project starts a fresh conversation. |
 | Storage and cleanup | Shows size, file count and owners (including empty chats, forks and Trash) for each workspace; only unreferenced directories can be removed. |
-| Desktop packaging | Self-contained CLI bundling, macOS signing/notarization config, explicit release workflow and `electron-updater`; see [desktop/README.md](../desktop/README.md). |
+| Desktop packaging | [Local builds](../desktop/README.md) bundle the CLI. Update checks are disabled by default. |
 | Startup and recovery | Automatically reconnects to the local service while keeping sessions intact; offers retry, CLI selection, data-folder access and backup-before-reset for invalid config files. |
 | Drafts and preferences | Persisted in server-side SQLite rather than port-bound `localStorage` alone, saving draft text, completed attachments and UI preferences together. |
 | Service health | Shows process status, version, disk, Git, draft storage status, copyable diagnostics, draft export and desktop service restart. |
@@ -60,7 +60,7 @@ See [web-ui.md](web-ui.md) for general interface behaviour and keyboard interact
   original conversation but empties its workspace, which can break older file links; moving is disabled while other
   sessions or Trash entries still reference the workspace. Neither action rewrites existing model context.
 - **Worktrees:** worktrees share Git history while keeping working trees and indexes separate. Parallel conversations
-  editing the same folder can still conflict; use a worktree for reliable isolation.
+  editing the same folder can still conflict. A worktree separates edits, not permissions.
 - **Git safety:** write operations use your Git configuration, identity, credentials and hooks. Diff reads disable
   external diff drivers and `textconv` filters, and pass paths literally. Remote operations run only when explicitly
   triggered. A timeout does not guarantee an operation did not finish—check Git status before retrying.

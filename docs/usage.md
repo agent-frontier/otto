@@ -1,5 +1,10 @@
 # Usage
 
+Run `. .venv/bin/activate` in the Otto checkout before switching to your project, or use an installed
+`otto` CLI. [Start here](start.md) if you haven't built the project yet.
+
+**Commands run as you.** Trust doesn't sandbox Bash. See [trust and permissions](#trust-and-permissions).
+
 ## Commands
 
 ```bash
@@ -40,7 +45,8 @@ list back at any time.
 |---|---|---|
 | OpenAI Responses (default) | none | `otto login` (ChatGPT plan), `otto login openai` or `OPENAI_API_KEY` |
 | Anthropic Messages | `--provider anthropic` | `otto login anthropic` or `ANTHROPIC_API_KEY` |
-| OpenAI-compatible Chat Completions | `--provider openai-chat --api-base <url> --api-key-env <VAR>` | the variable you name, or `otto login --key-env <VAR>` |
+| GitHub Copilot (experimental) | `--provider copilot` | [Optional SDK and sign-in](copilot.md), Python 3.11+ |
+| OpenAI-compatible chat | `--provider openai-chat --api-base <url> --model <id>` | `--api-key-env <VAR>` |
 
 Claude subscriptions cannot be used; Claude models need an API key.
 

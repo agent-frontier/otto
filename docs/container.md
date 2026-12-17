@@ -1,88 +1,42 @@
-# Running Otto in a container
+# Run the CLI in a container
 
-Otto has no sandbox: the model's commands run with your permissions (see the
-[security model](security.md)). When you work on a repository you do not trust, or want a task to
-run unattended, put the boundary around Otto itself. A container that sees only your project and a home of its
-own is the simplest way.
+The current CLI runs commands with the permissions you give it. A container can limit the files it sees.
+It doesn't make a writable mount read-only or keep secrets out of command output. For untrusted work, use
+a disposable VM and a copy of the inputs.
 
-What this gives you: commands can change the project folder you mount and nothing else on your machine. They cannot
-read your home directory, SSH keys, cloud credentials or other repositories. What it does not: the container still
-reaches the network (it has to, to reach the model), so anything in the mounted folder can be sent out, and whatever
-the model writes into the folder is there when you open it on your machine (review it, including `.git/hooks` and
-`.git/config`, before running it outside).
+## Build an OCI image
 
-## The image
+Save this `Containerfile` in an empty build directory. The source URL is this fork, not a package registry.
 
-Save this as `Dockerfile` in an empty folder:
-
-```dockerfile
+```Containerfile
 FROM python:3.12-slim
-
-RUN apt-get update \
- && apt-get install -y --no-install-recommends git curl ca-certificates \
- && rm -rf /var/lib/apt/lists/*
-
-# Built from the source on GitHub; --build-arg OTTO_SPEC=<path or URL> picks another
-ARG OTTO_SPEC=git+https://github.com/agent-frontier/otto
-RUN pip install --no-cache-dir "$OTTO_SPEC"
-
-# Otto's own home (sign-in, sessions, settings) lives in a volume, not in your home directory.
-ENV OTTO_HOME=/otto-home
-RUN mkdir -p /otto-home /work && chmod 777 /otto-home /work
+RUN apt-get update && apt-get install -y --no-install-recommends bash git ca-certificates
+RUN pip install --no-cache-dir git+https://github.com/agent-frontier/otto.git
 WORKDIR /work
+ENV HOME=/tmp/otto-user
 ENTRYPOINT ["otto"]
 ```
 
-Add what your projects need to build and test (`nodejs`, `build-essential`, ...) to the `apt-get install` line, so
-the model does not have to install it on every run.
+Build with rootless Podman and verify the command without network access:
 
-```bash
-docker build -t otto .
+```sh
+podman build -t localhost/otto .
+podman run --rm --network=none --userns=keep-id localhost/otto --version
 ```
 
-## Signing in
+## Choose the project explicitly
 
-**With an API key** (the simplest): pass it from your environment.
+Set `PROJECT` to the absolute path of a **disposable copy**, not the folder containing the Containerfile.
+Review it first. A writable mount lets commands edit its files, including any Git metadata.
 
-```bash
-docker run --rm -it -v "$PWD":/work -v otto-home:/otto-home -e OPENAI_API_KEY otto
+```sh
+test -d "${PROJECT:?Set PROJECT to a disposable project directory}" &&
+podman run --rm -it --userns=keep-id -v "$PROJECT:/work:Z" localhost/otto
 ```
 
-Use `-e ANTHROPIC_API_KEY` and `--provider anthropic` for Claude, or the variable your gateway uses.
+An interactive model session needs network access and a supported sign-in. The container's account data is
+temporary. Never mount your real home, credential store, SSH agent or container engine socket. Work inside
+the container can use anything you pass in. Review the output before copying it back.
 
-**With ChatGPT:** the sign-in returns to a port on 127.0.0.1, which the browser on your machine cannot reach inside a
-container. Sign in on your machine into a Otto home kept only for the container, and mount that:
-
-```bash
-OTTO_HOME=~/.otto-container otto login
-docker run --rm -it -v "$PWD":/work -v ~/.otto-container:/otto-home otto
-```
-
-Keep that folder for the container only: do not point an ordinary `otto` session on your machine at it, since
-the container can write to its settings (hooks among them).
-
-## Using it
-
-Everything after the image name goes to `otto`:
-
-```bash
-docker run --rm -it -v "$PWD":/work -v otto-home:/otto-home -e OPENAI_API_KEY otto          # a session
-docker run --rm -it -v "$PWD":/work -v otto-home:/otto-home -e OPENAI_API_KEY otto -c       # continue it
-docker run --rm -v "$PWD":/work -v otto-home:/otto-home -e OPENAI_API_KEY otto -p "fix the failing test"
-```
-
-The sessions, the folder's trust answer and `/undo` snapshots stay in the `otto-home` volume between runs.
-
-- **File ownership (Linux).** The container runs as root, so files it creates in the project belong to root. Add
-  `--user "$(id -u):$(id -g)" -e HOME=/tmp` to run as you, and use it on every run with that volume: a volume first
-  used as root keeps its sessions root's, and a later run as you cannot write there (`docker volume rm
-  otto-home` starts it again).
-- **The project looks empty inside (macOS).** Colima and some other runtimes share only your home directory with
-  their VM by default, so a project elsewhere (under `/tmp`, another disk) is mounted as an empty folder. Keep the
-  project under your home directory, or add the path to the runtime's mounts.
-- **Committing and pushing.** The container has no SSH keys or git credentials, so the model can commit but not
-  push. Push from your machine after reading what it did.
-- **Do not mount** your home directory, `~/.ssh`, `/var/run/docker.sock` or an SSH agent socket into the container:
-  each of them hands back what the container takes away.
-- **`otto web`** in a container listens on the container's own 127.0.0.1, which your browser cannot reach; use
-  the terminal interface there.
+This runs the **whole** CLI in a container. [Otto's proposed worker spaces](wiggum.md) are different: the
+model connection stays outside and only a worker's approved inputs and outputs cross the boundary.

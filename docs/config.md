@@ -25,7 +25,7 @@ replaced by defaults and never written over.
 
 | Key | Values | Default | Meaning |
 |---|---|---|---|
-| `provider` | `openai-responses`, `anthropic`, `openai-chat` | `openai-responses` | the API of new sessions; `--provider` overrides it for one |
+| `provider` | `openai-responses`, `anthropic`, `openai-chat`, [copilot](copilot.md) | `openai-responses` | new chats |
 | `model` | a model name | `gpt-6.1-sol`, or `claude-opus-5-5` with `anthropic` | written by `/model`; `--model` overrides it |
 | `reasoning_effort` | `low`, `medium`, `high`, `xhigh`, `max` | `high` | written by `/effort`; `--effort` overrides it |
 | `service_tier` | a tier name or `null` | none | `openai-responses` only: explicit processing tier; unset omits it |
@@ -383,8 +383,8 @@ See [Trust and permissions](usage.md#trust-and-permissions).
 Each session directory has a `config.json` with the settings it runs with, copied from the above when it is
 created. Its keys, with one line each, are under `_doc` in `DEFAULT_CONFIG`
 ([`runtime/agent.py`](../src/otto/runtime/agent.py)): among them `max_turns`, `max_cost_usd`,
-`pricing_per_token`, `context_window`, `tool_output_max_chars` and `writable_roots`. Edit it between runs to change
-one session only.
+`pricing_per_token`, `context_window` and `tool_output_max_chars`. Edit it between runs to change one session.
+The working directory tells Bash where to start. It does not restrict which files a command can change.
 
 `max_turns` limits agent loop iterations per run or user message, not across the whole session. Headless sessions
 (default `1000`) get a fresh budget on each resume; interactive sessions default to `null` (no cap). Session turn

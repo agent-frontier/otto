@@ -7,8 +7,8 @@ boundary around Otto, and inside it every decision is the model's.
   network, and use your credentials (SSH keys, git, cloud CLIs). Nothing asks first, in the terminal, the browser or a
   headless run or an ACP client. A `pre_bash` hook in `~/.otto/config.json` sees each command first and can
   refuse it.
-- **For code you do not trust, use a container or a VM.** [container.md](container.md) has a Dockerfile
-  and the commands to run Otto in it on your project, signed in, without the rest of your home directory.
+- **For code you do not trust, use a disposable environment.** The [container guide](container.md) shows
+  how to run the CLI against a copy of your project without mounting the rest of your home directory.
 - **Repository content is untrusted input.** The first time you start Otto in a folder it asks whether you trust
   it. `AGENTS.md` (or `CLAUDE.md`) and project skills are loaded into the first message of a session **only** in a
   folder you have trusted. The model still reads whatever files and command output it asks for, and a hostile file
@@ -50,7 +50,7 @@ boundary around Otto, and inside it every decision is the model's.
     hosts are never sent, and model brand icons are bundled locally);
   - `otto models --sync`, when you run it, reads `model_catalog_url` (default `https://models.dev/api.json`; set it
     to `null` in `config.json` to disable);
-  - installed desktop releases check GitHub Releases for updates (disabled in development builds).
+  - a desktop build with updates explicitly enabled can check GitHub Releases. The default build does not.
 - **Safety refusals stop the turn.** When a provider's safety classifier stops a response, nothing from that response
   is kept or run, and the request is not retried on another model.
 
