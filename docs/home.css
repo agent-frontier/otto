@@ -74,6 +74,7 @@ h2 { font-size: clamp(36px, 4vw, 54px); margin-bottom: 24px; }
 .button span { font-size: 22px; line-height: 1; }
 .ticket, .shell { border-radius: 23px; padding: clamp(22px, 3.25vw, 42px); }
 .ticket { background: var(--ticket); }
+.ticket .art { display: block; width: 100%; height: auto; border-radius: 14px; margin-bottom: 20px; }
 .ticket p:last-child { font-size: 15px; margin: 17px 0 0; }
 dl, dd { margin: 0; }
 dl > div { padding-block: 18px; border-bottom: 1px solid var(--stroke); gap: 20px; }

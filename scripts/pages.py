@@ -20,7 +20,8 @@ OUTPUT = ROOT / "build/pages/otto"
 PUBLIC = "https://agent-frontier.github.io/otto/"
 SOURCE = "https://github.com/agent-frontier/otto/blob/main/"
 RENDERER = "mdbook v0.5.4"
-PROBES = ("index.html", "home.css", "assets/bus.svg", "wiki/index.html", "wiki/start.html", "wiki/why.html")
+PROBES = ("index.html", "home.css", "assets/bus.svg", "assets/hero-scene.jpg", "wiki/index.html", "wiki/start.html",
+          "wiki/why.html")
 
 
 class Page(HTMLParser):
@@ -135,7 +136,7 @@ def build(output: Path = OUTPUT, *, root: Path = ROOT, revision: str = "local") 
         public = staging / "public"
         assets = public / "assets"
         assets.mkdir(parents=True)
-        for name in ("bus.svg", "readme-header-dark.svg", "readme-header-light.svg"):
+        for name in ("attempts.jpg", "bus.svg", "hero-scene.jpg", "readme-header-dark.svg", "readme-header-light.svg"):
             shutil.copyfile(public_input(root, f"docs/assets/{name}"), assets / name)
         for name in ("home.css", "404.html"):
             shutil.copyfile(public_input(root, f"docs/{name}"), public / name)
