@@ -107,20 +107,22 @@ def test_the_spectrum_is_for_the_mark_and_the_context_bar_is_one_calm_colour():
 def test_the_welcome_shows_the_bus_and_falls_back_to_words(tmp_path, monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "sk-in-the-environment")
     app = ui.Interactive(session.create(tmp_path, interactive=True), tmp_path, pt_output=DummyOutput())
-    buf = io.StringIO()
-    app.print_banner(Console(file=buf, force_terminal=False, width=80))
-    lines = buf.getvalue().splitlines()
-    assert len(lines) == len(brand.MARK) and all(get_cwidth(line) <= 80 for line in lines)
-    assert all(mark in line for mark, line in zip(brand.MARK, lines))
-    assert "Otto  v" in lines[1] and lines[2].endswith("A goal, not a script.")
-    assert "gpt-6.1-sol" in lines[4] and "sandbox" not in lines[4] and lines[5].strip()
-    assert lines[-1].count("(o)") == 2
+    for width in (41, 80):
+        buf = io.StringIO()
+        app.print_banner(Console(file=buf, force_terminal=False, width=width))
+        lines = buf.getvalue().splitlines()
+        assert len(lines) == len(brand.MARK) and all(get_cwidth(line) <= width for line in lines)
+        assert all(mark in line for mark, line in zip(brand.MARK, lines))
+        assert "Otto  v" in lines[1] and lines[2].endswith("A goal, not a script.")
+        assert "gpt-6.1-sol" in lines[4] and "sandbox" not in lines[4] and lines[5].strip()
+        assert lines[2].count("|") == lines[3].count("|") == 3  # three panes, even without color
+        assert lines[-1].count("(o)") == 2
 
     quiet = brand.slogan(DARK)                                                   # grey and slanted: no rainbow text
     assert not quiet.spans and quiet.style.italic and quiet.style.color.triplet.hex == DARK["dim"].lower()
     for palette in (LIGHT, DARK):
         mark = brand.mark(palette)
-        assert all(get_cwidth(row.plain) == brand.WIDTH for row in mark)
+        assert all(row.plain.isascii() and get_cwidth(row.plain) == brand.WIDTH for row in mark)
         assert mark[0].style.color.triplet.hex == palette["s1"].lower()
 
     words = "\n".join(t.plain for t in brand.banner(DARK, "1.0", [Text("about")], drawn=False))
