@@ -116,6 +116,23 @@ uv run pytest -q tests/test_web_composer.py tests/test_web_attachments.py tests/
   replace the skill's WGM-layout-only docs checker. No public model-facing surface changed.
 - **Status:** done
 
+### C1E - Honor managed Copilot settings that restrict nothing
+- **Objective:** Stop blocking Copilot when policy only sets a default model and an empty permission policy.
+- **Files/areas:** src/otto/copilot_bridge.py, tests/test_copilot.py, docs/copilot.md
+- **Validation:** `uv run --no-sync pytest -q tests/test_copilot.py tests/test_retry.py tests/test_otto_docs.py`
+- **Checks:** Repository pyflakes.
+- **Acceptance:** A managed default `model` and a truly empty `permissions` policy pass. Permission rules, allow
+  lists from two sources, prompt defaults in the evaluation context, every other managed key and every existing
+  flag still block. A block names only setting names from the runtime schema, never values or private keys.
+- **Rugged plan:** RUGGED (2026-12-17 UTC, Quick inline). Fixtures follow the pinned runtime's own
+  `managedSettings.resolve` and `compose` output, including the allow-list case that flattens to `{}`.
+- **Rugged review:** RUGGED (2026-12-17 UTC, Quick inline). Live resolve showed only a server layer with an
+  overridable `model` and empty `permissions`. The patched checkout completed a live turn and a bash round trip.
+- **Evidence:** 21 new regression cases failed on the preceding code. All 164 selected tests and repository
+  pyflakes pass.
+- **Review:** Direct review under host small-diff rules.
+- **Status:** done
+
 ### B0 - Fence off the old installer, update and release destinations
 - **Objective:** I1. Start the hard cut with a small fail-closed identity check, before any native work.
 - **Files/areas:** install.sh, src/freehand/cli.py, desktop/, .github/workflows/, tests/

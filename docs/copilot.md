@@ -87,8 +87,9 @@ Otto remains responsible for bash execution, the transcript, and advancing to th
 4. It returns the response and tool calls to Otto, then aborts and deletes the temporary SDK session.
 
 SDK built-in tool discovery, repository hooks/instructions, memory, skills, infinite sessions, and autonomous
-continuations are disabled. Managed-policy fetching remains enabled. This first version refuses connections with
-organization/device-managed settings or unresolved policy rather than bypassing required approvals or sandboxing.
+continuations are disabled. Managed-policy fetching remains enabled. Otto accepts a managed default model and an
+empty permission policy, because neither leaves anything to enforce. It refuses every other managed setting, any
+permission rule, and unresolved policy rather than bypassing required approvals or sandboxing.
 Streaming text, reasoning summaries,
 usage, cancellation, and inline images are supported. Images must use inline data URLs, not remote URLs or paths.
 
@@ -105,14 +106,18 @@ If you need a provider's raw API controls, use Otto's existing direct providers 
 This is Otto's safety check, not necessarily an HTTP rejection from GitHub. The error names the blocking condition,
 never policy values or private setting names:
 
-- `managedKeys` or `bypassPermissionsDisabled`: Use an approved Copilot client; ask your administrator which
-  clients and settings are permitted.
+- `managedKeys`: Your organization or device manages settings that Otto cannot enforce, such as permission rules,
+  sandboxing or MCP servers. Known setting names are listed after it. Use an approved Copilot client; ask your
+  administrator which clients and settings are permitted.
+- `bypassPermissionsDisabled`: Policy requires approval prompts, and Otto runs tools without them. Use an approved
+  Copilot client; ask your administrator which clients and settings are permitted.
 - `failClosed`, `policyHelperFailure` or `sandboxEnabledByUndeterminedPolicy`: Check policy resolution and
   network access in an approved client before retrying Otto.
 - Policy snapshot unavailable: Otto cannot verify the policy. Check the approved client first;
   do not disable policy fetching.
 
-Changing the model does not resolve a policy block. Otto also stops if policy becomes restrictive during a turn.
+A managed default model does not block Otto; you can still choose another model. Changing the model does not
+resolve a policy block. Otto also stops if policy becomes restrictive during a turn.
 
 ## Context limits
 

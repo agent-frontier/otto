@@ -220,11 +220,22 @@ class Wire:
         return data
 
 
+# What the pinned runtime reports for an organization that only sets a default model: `permissions` stays managed
+# but empty, and the evaluation context holds only false prompt-default flags.
+MANAGED_MODEL = {"failClosed": False, "bypassPermissionsDisabled": False, "managedKeys": ["model", "permissions"],
+                 "source": "server", "serverManaged": True, "deviceManaged": False,
+                 "settings": {"model": "org-default", "permissions": {}},
+                 "permissionsContext": {"failClosed": False, "permissions": {
+                     "_defaultAskActive": False, "_mcpDefaultAskActive": False, "_customToolDefaultAskActive": False}}}
+
+
+@pytest.mark.parametrize("snapshot", [{"failClosed": False, "managedKeys": [], "bypassPermissionsDisabled": False},
+                                      MANAGED_MODEL])
 @pytest.mark.parametrize("error_at", ["send", "policy"])
 @pytest.mark.parametrize("terminal_error", [None, "max_tool_turns", "service"])
 @pytest.mark.parametrize("supports_reasoning", [None, False, True])
 def test_sdk_session_is_disposable_one_turn_and_declaration_only(monkeypatch, supports_reasoning,
-                                                               terminal_error, error_at):
+                                                               terminal_error, error_at, snapshot):
     monkeypatch.setitem(sys.modules, "copilot.tools", NS(Tool=Wire))
     async def run():
         imported, created, cleanup = [], [], []
@@ -237,6 +248,7 @@ def test_sdk_session_is_disposable_one_turn_and_declaration_only(monkeypatch, su
             imported.append(data)
         async def send(data):
             assert data.messages == [] and data.max_tool_turns == 1
+            callback[0]({"type": "session.managed_settings_resolved", "data": copy.deepcopy(snapshot)})
             callback[0]({"type": "assistant.turn_start"})
             callback[0]({"type": "assistant.message", "data": {"content": "", "toolRequests": [
                 {"toolCallId": "c", "name": "bash", "arguments": {"command": "pwd"}}]}})
@@ -255,7 +267,7 @@ def test_sdk_session_is_disposable_one_turn_and_declaration_only(monkeypatch, su
             policy_calls += 1
             if policy_calls == 2:
                 finish("policy")
-            return {"failClosed": False, "managedKeys": [], "bypassPermissionsDisabled": False}
+            return copy.deepcopy(snapshot)
         async def models():
             supports = None if supports_reasoning is None else NS(reasoning_effort=supports_reasoning)
             return [NS(id="test", capabilities=NS(supports=supports))]
@@ -573,11 +585,22 @@ def test_tui_copilot_login_is_offered_without_changing_other_choices(monkeypatch
 @pytest.mark.parametrize("snapshot", [None, {}, {"failClosed": True},
     {"failClosed": False, "managedKeys": ["permissions"]},
     {"failClosed": False, "managedKeys": ["sandbox"]},
-    {"failClosed": False, "managedKeys": ["model"]},
+    {"failClosed": False, "managedKeys": ["model", "sandbox"], "settings": {"model": "m", "sandbox": {}}},
+    {**MANAGED_MODEL, "settings": {"model": "m", "permissions": {"deny": ["Shell(rm)"]}}},
+    {**MANAGED_MODEL, "permissionsAllowIntersected": True},          # two allow lists leave `permissions: {}`
+    {**MANAGED_MODEL, "permissionsContext": {"failClosed": False, "permissions": {"_defaultAskActive": True}}},
+    {**MANAGED_MODEL, "permissionsContext": {"failClosed": False, "permissions": {"ask": ["Shell(git push)"]}}},
+    {**MANAGED_MODEL, "permissionsContext": {"failClosed": True}},
+    {**MANAGED_MODEL, "permissionsContext": ["unexpected"]},
     {"failClosed": False, "managedKeys": [], "bypassPermissionsDisabled": True}])
 def test_organization_controls_fail_closed(snapshot):
     with pytest.raises(copilot.CopilotError, match="managed settings"):
         copilot_bridge.check_policy(snapshot)
+
+
+@pytest.mark.parametrize("snapshot", [MANAGED_MODEL, {"failClosed": False, "managedKeys": ["model"]}])
+def test_a_managed_default_model_with_no_permission_rules_is_honored(snapshot):
+    copilot_bridge.check_policy(snapshot)
 
 
 @pytest.mark.parametrize("snapshot, reason", [
@@ -585,7 +608,8 @@ def test_organization_controls_fail_closed(snapshot):
     ({}, "policy snapshot unavailable"),
     ({"managedKeys": []}, "failClosed"),
     ({"failClosed": True}, "failClosed"),
-    ({"failClosed": False, "managedKeys": ["private-setting"]}, "managedKeys"),
+    ({"failClosed": False, "managedKeys": ["private-setting"]}, "managedKeys)"),
+    ({"failClosed": False, "managedKeys": ["model", "private-setting", "sandbox"]}, "(managedKeys: sandbox)"),
     ({"failClosed": False, "bypassPermissionsDisabled": True}, "bypassPermissionsDisabled"),
     ({"failClosed": False, "policyHelperFailure": "private-detail"}, "policyHelperFailure"),
     ({"failClosed": False, "sandboxEnabledByUndeterminedPolicy": True}, "sandboxEnabledByUndeterminedPolicy"),

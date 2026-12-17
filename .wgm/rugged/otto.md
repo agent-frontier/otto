@@ -102,3 +102,12 @@ child-process bridge, provider and user-facing error formatter distinguish local
 The SDK/policy input is fake; no live-service recovery is claimed. Private setting values do not cross the pipe,
 the request is not retried, no command executes and existing mid-turn policy stops remain covered.
 Direct scope/spec/code review replaced delegated reviewers under host small-diff rules.
+
+## Managed Copilot settings that restrict nothing, 2026-12-17 UTC
+
+**C1E review verdict: RUGGED.** C1D's block was too broad. Any managed key stopped Otto, even when the policy
+contained only a default model and an empty permission object. A live read-only resolve for the affected account
+showed exactly that: a server layer with an overridable `model`, empty `permissions`, no fail-closed state and no
+bypass restriction. Otto now accepts only that case. Permission rules, intersected allow lists, prompt defaults in
+the evaluation context and every other key still block. The runtime's `compose` preview supplied the fixture shapes.
+The patched checkout then completed a live Copilot turn and a bash tool round trip.

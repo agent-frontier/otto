@@ -54,23 +54,57 @@ def history(items: list[dict]) -> list[dict]:
     return events
 
 
+# A managed `model` is only the default for new conversations, and people may still choose another one.
+DEFAULTS = frozenset({"model"})
+# Setting names from the runtime's managed-settings schema. A block names only these, because an unknown key could
+# be a private, organization-specific string.
+KNOWN = frozenset({
+    "allowManagedHooksOnly", "allowManagedMcpServersOnly", "allowedExtensionSources", "allowedMcpServers", "autoTier",
+    "communication", "contextTier", "copilotInferenceUrl", "deniedMcpServers", "effortLevel", "enabledPlugins",
+    "extraKnownMarketplaces", "features", "forceLoginOrgs", "forceRemoteSettingsRefresh", "fusionTier", "model",
+    "permissions", "pluginAssignments", "policyHelper", "policyHelperFailureMode", "remoteControl", "sandbox",
+    "strictKnownMarketplaces", "strictPluginOnlyCustomization", "telemetry", "vscode"})
+
+
+def permission_rules(data: dict) -> bool:
+    """Whether managed permissions hold anything Otto's tool loop would have to enforce. The flattened settings
+    leave out allow lists that two sources both supply, so that flag and the evaluation context count as well."""
+    settings, context = data.get("settings"), data.get("permissionsContext") or {}
+    flat = settings.get("permissions") if isinstance(settings, dict) else None
+    if (not isinstance(context, dict) or flat != {} or data.get("permissionsAllowIntersected")
+            or context.get("failClosed")):
+        return True
+    # The context keeps the runtime's prompt defaults as underscore flags. Only false ones hold no rule.
+    kept = context.get("permissions") or {}
+    return not isinstance(kept, dict) or any(value or not key.startswith("_") for key, value in kept.items())
+
+
+def unsupported(data: dict) -> list[str]:
+    """The managed settings Otto cannot enforce outside the Copilot runtime."""
+    return [key for key in data.get("managedKeys") or []
+            if key not in DEFAULTS and (key != "permissions" or permission_rules(data))]
+
+
 def check_policy(snapshot: Any) -> None:
     data = snapshot if isinstance(snapshot, dict) else snapshot.to_dict() if snapshot is not None else None
     if not data:
-        reasons = ["policy snapshot unavailable"]
+        reasons, admin = ["policy snapshot unavailable"], False
     else:
+        blocked = unsupported(data)
+        named = ", ".join(sorted({key for key in blocked if key in KNOWN}))
         checks = (
             (data.get("failClosed", True), "policy resolution is incomplete (failClosed)"),
-            (data.get("managedKeys"), "managed settings are present (managedKeys)"),
+            (blocked, "unsupported managed settings are in force (managedKeys" + (": " + named if named else "") + ")"),
             (data.get("bypassPermissionsDisabled"), "permission bypass is disabled (bypassPermissionsDisabled)"),
             (data.get("policyHelperFailure"), "policy helper failed (policyHelperFailure)"),
             (data.get("sandboxEnabledByUndeterminedPolicy"),
              "sandbox requirements are unresolved (sandboxEnabledByUndeterminedPolicy)"),
         )
-        reasons = [reason for blocked, reason in checks if blocked]
+        reasons = [reason for found, reason in checks if found]
+        admin = bool(blocked or data.get("bypassPermissionsDisabled"))
     if reasons:
         recovery = "Use an approved Copilot client."
-        if data and (data.get("managedKeys") or data.get("bypassPermissionsDisabled")):
+        if admin:
             recovery += " Ask your administrator which Copilot clients and settings are permitted."
         else:
             recovery += " Check policy resolution and network access there before retrying Otto."
