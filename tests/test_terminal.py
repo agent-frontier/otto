@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import json
 import stat
+import subprocess
 import sys
 import threading
 import time
@@ -142,6 +143,45 @@ def test_the_welcome_shows_the_bus_and_falls_back_to_words(tmp_path, monkeypatch
     for text in samples:
         assert "Otto" in text and "A goal, not a script." in text
         assert not any(row.strip() in text for row in brand.MARK)
+
+
+def test_working_folder_and_git_branch_follow_the_checkout(tmp_path, monkeypatch):
+    def git(*args):
+        return subprocess.check_output(["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                                        "-c", "commit.gpgsign=false", *args], cwd=repo, text=True).strip()
+
+    repo = tmp_path / "project"
+    work = repo / "目录"
+    work.mkdir(parents=True)
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    assert ui.git_branch(work) == ""
+    git("init", "-q", "-b", "main")
+    buf = io.StringIO()
+    with create_pipe_input() as inp:
+        app = ui.Interactive(session.create(work, interactive=True), work, pt_input=inp, pt_output=Sized(80),
+                             console=Console(file=buf, width=80))
+        area = app.make_prompt()
+        app.print_banner(app.c)
+        label = ui.short_path(work) + " · git:main"
+        assert label in buf.getvalue() and label in plain(area._location())
+        git("commit", "-q", "--allow-empty", "-m", "initial")
+        git("checkout", "-qb", "feature/a-very-long-branch-name")
+        with monkeypatch.context() as patch:
+            clock, stopped = iter([0, 3, 3]), iter([False, True])
+            patch.setattr(ui, "time", SimpleNamespace(monotonic=lambda: next(clock)))
+            app.follow_output(SimpleNamespace(wait=lambda _: next(stopped)))
+        assert "git:feature/a-very-long-branch-name" in plain(area._location())
+        app.status()
+        assert "Working in" in buf.getvalue() and "git:feature/" in buf.getvalue()
+        for width in range(1, 80):
+            assert get_cwidth(app.location(width)) <= width
+        assert "目录" in app.location(28) and "git:" in app.location(28)
+        git("checkout", "-q", "--detach")
+        assert ui.git_branch(work) == "detached " + git("rev-parse", "--short", "HEAD")
+        other = tmp_path / "other"
+        other.mkdir()
+        app.open(session.create(other, interactive=True))
+        assert app.location() == ui.short_path(other) and "git:" not in plain(area._location())
 
 
 # ---- what a turn leaves on screen -------------------------------------------------------------------------------- #

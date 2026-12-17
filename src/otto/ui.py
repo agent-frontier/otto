@@ -322,6 +322,18 @@ def short_path(p: Path) -> str:
     return "~" + s[len(home):] if s == home or s.startswith(home + os.sep) else s
 
 
+def git_branch(cwd: Path) -> str:
+    from otto.workbench import WorkbenchError, read_git
+    try:
+        # The branch already has a name before the first commit, when rev-parse HEAD would fail.
+        branch = read_git(cwd, "branch", "--show-current", names=[], timeout=2).strip()
+        if branch:
+            return plain_line(branch)
+        return "detached " + read_git(cwd, "rev-parse", "--short", "HEAD", names=[], timeout=2).strip()
+    except WorkbenchError:
+        return ""
+
+
 # ---- Markdown in the terminal ------------------------------------------------------------------------------------- #
 # headings bold (the first level also italic and underlined) without their #s; code blocks unindented and unboxed;
 # "-" and "1." for list items; tables in full boxes; a rule is "---"
@@ -1362,6 +1374,7 @@ class Interactive:
         self.resumed = bool(self.agent.start())
         self.fresh = not self.resumed or not self.agent.items
         self.renderer.workdir = Path(self.agent.cfg.get("workdir") or self.cwd)
+        self.branch = git_branch(self.renderer.workdir)
         self.renderer.server = urlparse_host(self.agent.cfg.get("api_base"))
         self.snaps = Snapshots(session_dir, Path(self.agent.cfg.get("workdir") or self.cwd))
         self.snap_warned = False
@@ -1496,6 +1509,20 @@ class Interactive:
             return self.context_estimate[0]
         return context_share(self.agent)
 
+    def location(self, width: int | None = None) -> str:
+        where = plain_line(short_path(self.renderer.workdir)).replace("\n", " ")
+        suffix = f" · git:{self.branch}" if self.branch else ""
+        if width is not None:
+            if width < 1:
+                return ""
+            if suffix:
+                suffix = tui.fit(suffix, max(width // 2, width - tui.get_cwidth(where))) if width >= 18 else ""
+            room = width - tui.get_cwidth(suffix)
+            size = tui.get_cwidth(where)
+            if size > room:
+                where = "…" + tui.cells(where, size - room + 1, size)
+        return where + suffix
+
     def footer_parts(self) -> tuple[str, float | None, str]:
         head, tail = footer_parts(self.agent)
         return head, self.context_level(), tail
@@ -1616,10 +1643,7 @@ class Interactive:
         while extra and tui.get_cwidth(" · ".join(parts + extra)) > room:
             extra.pop()
         about = Text(" · ".join(parts + extra), style="dim")
-        where = short_path(self.cwd)
-        if tui.get_cwidth(where) > room:
-            where = "…" + tui.cells(where, tui.get_cwidth(where) - room + 1, tui.get_cwidth(where))
-        lines = [about, Text(where, style="dim")]
+        lines = [about, Text(self.location(room), style="dim")]
         c.print(Deferred(lambda: Group(*brand.banner(self.renderer.p, __version__, lines, drawn=drawn))),
                 overflow="ellipsis", no_wrap=True)
 
@@ -1682,7 +1706,8 @@ class Interactive:
         self.prompt = self.make_prompt()
         self.pt_input, self.pt_output = self.prompt.app.input, self.prompt.app.output
         self.terminal_theme = TerminalTheme(self.pt_input, self.pt_output, self.terminal_appearance)
-        threading.Thread(target=self.follow_output, name="otto-follow", daemon=True).start()
+        stop = threading.Event()
+        threading.Thread(target=self.follow_output, args=(stop,), name="otto-follow", daemon=True).start()
         try:
             # Replies can arrive between prompts too; cooked mode would echo them into the conversation.
             with self.pt_input.raw_mode():
@@ -1692,6 +1717,7 @@ class Interactive:
                 finally:
                     self.terminal_theme.close()
         finally:
+            stop.set()
             if self.log is not None:
                 # prompt_toolkit turns line wrapping off while it draws and back on only in a "done" frame, which
                 # hold_screen skips; left off, every long line in the shell afterwards is cut at the edge.
@@ -1711,11 +1737,17 @@ class Interactive:
         return " · ".join(["Session saved", *used, *([cost] if cost else []),
                            f"otto -c resumes it here (or --resume {self.dir.name})"])
 
-    def follow_output(self) -> None:
-        """With ctrl+o open, the running command's whole output grows in the log as it comes."""
-        while True:
-            time.sleep(0.5)
+    def follow_output(self, stop: threading.Event) -> None:
+        """Follow expanded output and external branch switches without running Git on every redraw."""
+        next_check = time.monotonic() + 3
+        while not stop.wait(0.5):
             r = self.renderer
+            if time.monotonic() >= next_check:
+                cwd = r.workdir
+                branch = git_branch(cwd)
+                if cwd == r.workdir:
+                    self.branch = branch
+                next_check = time.monotonic() + 3
             g = r.group
             if r.expanded and g is not None and g.block is not None and g.printed and r.tool_file \
                     and g.calls and g.calls[-1]["result"] is None:
@@ -2403,6 +2435,8 @@ class Interactive:
         used = m["last_context_tokens"]
         cached = f" ({100 * m['cached_tokens'] / m['input_tokens']:.0f}% cached)" if m["input_tokens"] else ""
         grid.add_row("Model", f"{cfg['model']} · {cfg.get('reasoning_effort')} · {cfg.get('provider') or 'openai-responses'}")
+        self.branch = git_branch(self.renderer.workdir)
+        grid.add_row("Working in", Text(self.location()))
         grid.add_row("Account", plan_text(self.agent))
         grid.add_row("Credentials", " · ".join(self.credentials()) or Text("none: /login", style="warn"))
         grid.add_row("Context", f"{used:,} tokens" + (f" of {window:,} ({100 * used / window:.0f}%)" if window else ""))

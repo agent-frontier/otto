@@ -107,6 +107,7 @@ class Host(Protocol):
     palette: dict[str, str]
 
     def activity(self) -> Fragments: ...
+    def location(self, width: int) -> str: ...
     def footer_parts(self) -> tuple[str, float | None, str]: ...
     def interrupt(self) -> None: ...
     def on_paste(self, data: str) -> str: ...
@@ -1282,7 +1283,7 @@ class InputArea:
                                                 wrap_lines=False),
                                          Window(height=1)]), filter=busy & ~staging),
             ConditionalContainer(Window(FormattedTextControl(self._stage), height=meter.STAGE_ROWS), filter=staging),
-            Window(char="─", height=1, style=rule),
+            Window(FormattedTextControl(self._location), char="─", height=1, style=rule, wrap_lines=False),
             ConditionalContainer(self.input_window, filter=~finding),
             ConditionalContainer(self.find_window, filter=finding),
             Window(char="─", height=1, style=rule),
@@ -1366,6 +1367,10 @@ class InputArea:
         if self.host.busy:
             return [("class:dim", "enter queues a message")]
         return [("class:dim", "? for shortcuts")]
+
+    def _location(self) -> Fragments:
+        label = self.host.location(self._width() - 6)
+        return [("", "── "), ("class:dim", label), ("", " ")] if label else []
 
     def _footer(self) -> Fragments:
         """The model and a hint on the left; context and cost on the right. A row too short for all of it first
