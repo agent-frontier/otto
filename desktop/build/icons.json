@@ -1,8 +1,8 @@
 {
   "sha256": {
-    "src/otto/web/favicon.svg": "509b3085984246ba7ef38e4f872f9e063a9ee9068ade0b4144531bb3798be409",
-    "desktop/build/icon.png": "062e23b85b44d500666c4a22facdde88970fd8b5b4466c44ab504843f5288b1b",
-    "desktop/build/icon-mac.png": "f7571631ad93ada338f86e774aec3e2b8e60191ee3030165fc48177dee273f39"
+    "src/otto/web/favicon.svg": "d4baaa471a38f1651da740288cff91417e83673d31a4472b808b790229002a8a",
+    "desktop/build/icon.png": "c66874daff3cdadca3b1cdf2d3c9f1abfb1d5655436791946231bf906a475263",
+    "desktop/build/icon-mac.png": "dce2d22e9c6312f8f01e862d8fc120cdc58075c747214a3797f4a4af9fa16808"
   },
   "size": 1024,
   "mac_tile": 824

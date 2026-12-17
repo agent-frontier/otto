@@ -7,12 +7,12 @@ BUS = (ROOT / "docs/assets/bus.svg").read_text(encoding="utf-8")
 MARK = BUS[BUS.index('  <g class="mark">'):BUS.index("</svg>")]
 WORD = """  <g class="word">
     <path fill="{ink}" fill-rule="evenodd" d="
-      M157 11a28 29 0 1 0 0 58a28 29 0 1 0 0-58Z
-      M157 23a15 17 0 1 0 0 34a15 17 0 1 0 0-34Z
-      M195 14h12v11h10v11h-10v15q0 8 10 6v11q-22 3-22-16V36h-6V25h6Z
-      M227 14h12v11h10v11h-10v15q0 8 10 6v11q-22 3-22-16V36h-6V25h6Z
-      M276 24a22.5 22.5 0 1 0 0 45a22.5 22.5 0 1 0 0-45Z
-      M276 35a10.5 11.5 0 1 0 0 23a10.5 11.5 0 1 0 0-23Z"/>
+      M152 12H168L179 23V57L168 68H152L141 57V23Z
+      M158 24H162L167 29V51L162 56H158L153 51V29Z
+      M184 12H218L215 24H207V62L201 68L195 62V24H187Z
+      M221 12H255L252 24H244V62L238 68L232 62V24H224Z
+      M271 12H287L298 23V57L287 68H271L260 57V23Z
+      M277 24H281L286 29V51L281 56H277L272 51V29Z"/>
   </g>
 """
 
@@ -29,7 +29,7 @@ def generate():
             target.write_bytes(logo.encode())
 
     tile = svg(128, 128, '  <rect width="128" height="128" rx="28" fill="#fff3d6"/>\n'
-               '  <g transform="translate(4 24)">\n' + MARK + '  </g>\n')
+               '  <g transform="translate(4 27)">\n' + MARK + '  </g>\n')
     (WEB / "favicon.svg").write_bytes(tile.encode())
 
 

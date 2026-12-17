@@ -112,6 +112,34 @@ uv run pytest -q tests/test_web_composer.py tests/test_web_attachments.py tests/
 - **Review:** Direct review under host small-diff rules.
 - **Status:** done
 
+### B2C - Redraw the brand as a rock-and-roll school bus
+- **Objective:** I3. Replace the amber minibus with an original hooded school bus with a lightning stripe and an
+  angular, poster-style OTTO wordmark, then follow the same silhouette in the terminal.
+- **Files/areas:** docs/assets/, scripts/brand.py, src/otto/web/, desktop/build/, src/otto/brand.py,
+  tests/test_terminal.py, README.md
+- **Validation:** `uv run --no-sync pytest -q tests/test_brand_assets.py tests/test_terminal.py`
+- **Checks:** The real-browser brand cases with `-k 'logo or opening_animation or brand_copy'`, the TUI suites,
+  repository pyflakes and the desktop audit, build-dependency and update suites.
+- **Acceptance:** One master SVG still feeds every surface through `make brand`. Three windows and two wheels
+  stay distinct on the 16 and 32 px favicon. The wordmark is one path in both themes. Original art only: no
+  character likeness, and no bolt through the lettering, which would resemble a band's trademark.
+- **Rugged review:** RUGGED (2026-12-17 UTC, Quick inline). A four-window draft failed the unchanged favicon
+  check at 16 and 32 px. The final three-window bus passes it and was compared at 16 px to 1024 px in both themes.
+- **Evidence:** 35 brand and terminal, 85 TUI and 8 real-browser cases pass, with pyflakes, the desktop audit
+  and 42 desktop update cases.
+- **Review:** Direct review under host small-diff rules.
+- **Status:** done
+
+### B2D - Generate the hero and social preview with assetgen
+- **Objective:** I3. Add a wide hero illustration and a 1280x640 social card built around the B2C bus.
+- **Files/areas:** docs/assets/, README.md
+- **Validation:** `uv run --no-sync pytest -q tests/test_brand_assets.py`
+- **Acceptance:** At most 12 billed generations. Original art only. The social card carries the official SVG
+  lockup rather than generated lettering. Compressed files that GitHub accepts.
+- **Blocker:** assetgen has no saved deployments in this Linux home. Run `assetgen configure` for FLUX.2-pro
+  and gpt-image-2; keys are entered at its hidden prompt, never by an agent.
+- **Status:** blocked
+
 ### C1D - Explain local Copilot policy blocks
 - **Objective:** Distinguish Otto's local policy refusal from a remote HTTP rejection and give safe recovery steps.
 - **Files/areas:** src/otto/copilot_bridge.py, src/otto/runtime/copilot.py, src/otto/runtime/providers.py,

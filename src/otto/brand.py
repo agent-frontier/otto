@@ -6,23 +6,24 @@ from itertools import groupby
 from rich.style import Style
 from rich.text import Text
 
-# The logo's side view: a sloped windshield, three windows, a headlamp and two wheels set halfway into the body.
-MARK = ["  ____________________",
-        " /  ___   ___   ___   \\",
-        "|  |   | |   | |   \\   \\",
-        "|  |___| |___| |____\\   \\",
-        "|                      []|",
-        "|___/ o \\________/ o \\___|",
-        "    \\___/        \\___/"]
-# The colour of each cell, as in the logo: an amber body (blank), an orange skirt (s) and dark glass, wheels and
+# The logo's school bus from the side: three windows, a raked windshield over the hood, a lightning stripe, a
+# headlamp and two wheels set halfway into the body.
+MARK = ["  __________________",
+        " /  ___   ___   ___  \\",
+        "|  |   | |   | |   |  \\",
+        "|  |___| |___| |___|   \\______",
+        "|=========/=================[]|",
+        "|___/ o \\______________/ o \\__|",
+        "    \\___/              \\___/"]
+# The colour of each cell, as in the logo: an amber body (blank), an orange stripe (s) and dark glass, wheels and
 # headlamp (g) in the text colour. The hubs stay amber.
 INK = ["",
        "    ggg   ggg   ggg",
        "   ggggg ggggg ggggg",
-       "   ggggg ggggg gggggg",
-       "                       gg",
-       " sssg   gssssssssg   gsss",
-       "    ggggg        ggggg"]
+       "   ggggg ggggg ggggg",
+       " sssssssssssssssssssssssssssgg",
+       "    g   g              g   g",
+       "    ggggg              ggggg"]
 WIDTH = max(len(row) for row in MARK)
 NAME = "Otto"
 SLOGAN = "A goal, not a script."

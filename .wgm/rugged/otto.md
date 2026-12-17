@@ -117,3 +117,9 @@ floated below the body. The new mark follows the SVG: a sloped windshield, three
 wheels set halfway into the body. Each cell takes its logo role from the existing palette. Candidates were compared
 beside the SVG in both themes, then checked in a real pseudo-terminal. Without color the shape still reads as a bus.
 The wider mark raises the drawing threshold from 41 to 52 columns; narrower terminals keep the text welcome.
+
+**B2C review verdict: RUGGED.** The brand now follows a classic hooded school bus with rock-and-roll energy: an
+orange lightning stripe and an angular OTTO wordmark. It uses generic motifs only, with no character likeness and
+no lettering bolt that would resemble a band's trademark. The unchanged favicon check failed a four-window draft at
+16 and 32 px, so the final keeps three windows and larger wheels. `make brand` still regenerates every surface from
+one SVG, and the README cache key moved to `otto-3`. AI hero and social art (B2D) waits for assetgen deployments.
