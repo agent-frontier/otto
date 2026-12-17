@@ -21,7 +21,7 @@ classifiers = [
     "Programming Language :: Python :: 3",
     "Topic :: Software Development",
 ]
-requires-python = ">=3.10"
+requires-python = ">=3.12"
 # The runtime (src/otto/runtime) stays stdlib-only and Python 3.9-compatible so it can run inside task
 # containers; anthropic is imported only when the Anthropic provider is used.
 # SDK 2.x changes API-key authentication; compatible endpoints still require x-api-key.

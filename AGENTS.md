@@ -32,7 +32,7 @@ When changing `desktop/`, run `python3 ../.github/scripts/npm_audit.py`, `npm ru
 - `src/otto/runtime/`: the agent loop and providers. Standard library only, and it must import on Python 3.9,
   because it is copied into benchmark containers. Do not add a dependency or 3.10+ syntax here
   (`from __future__ import annotations` is what makes the type hints work).
-- `src/otto/`: the command line and the interactive interface (prompt_toolkit, rich), Python 3.10+.
+- `src/otto/`: the command line and the interactive interface (prompt_toolkit, rich), Python 3.12+.
 - `src/otto/control.py`, `server.py`, `web/`: the browser interface (`otto web`). Standard library and plain
   JavaScript, no build step and no dependency. `desktop/` is an Electron shell around it and holds no agent code.
 - `src/otto/mcp.py`: the MCP client behind `otto mcp`. Servers are reached from bash; they are never turned
