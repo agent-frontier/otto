@@ -175,7 +175,8 @@ def test_stream_accumulates_tool_calls_and_usage_without_executing_them():
         assert not turn.messages
         turn.event({"type": "assistant.turn_start"})
         turn.event({"type": "assistant.usage", "data": {"inputTokens": 12, "outputTokens": 3,
-                                                         "cacheReadTokens": 4}})
+                                                         "cacheReadTokens": 4, "cost": 3,
+                                                         "copilotUsage": {"totalNanoAiu": 1250000000.0}}})
         turn.event({"type": "assistant.reasoning_delta", "data": {"deltaContent": "thinking"}})
         turn.event({"type": "assistant.message_delta", "data": {"deltaContent": "hello"}})
         turn.event({"type": "assistant.message", "data": {"content": "hello", "chunkIndex": 0, "chunkCount": 2}})
@@ -187,6 +188,7 @@ def test_stream_accumulates_tool_calls_and_usage_without_executing_them():
         assert result["output"]["content"] == "hello world"
         assert json.loads(result["output"]["tool_calls"][0]["function"]["arguments"])["command"] == "pwd"
         assert result["usage"]["input_tokens_details"]["cached_tokens"] == 4
+        assert result["usage"]["copilot_nano_aiu"] == 1_250_000_000
         assert emitted[-1]["event"] == "response.completed"
         assert emitted[-2]["event"] == "response.output_item.done"
     asyncio.run(run())
@@ -317,9 +319,10 @@ def test_provider_real_otto_loop_executes_bash_and_sees_edited_transcript(tmp_pa
             else:
                 assert any(i.get("role") == "tool" and "exit 0" in i["content"] for i in data["items"])
                 output = {"role": "assistant", "content": "done"}
-            return {"output": output, "usage": {"input_tokens": 30, "output_tokens": 4}, "status": "completed"}
+            usage = {"input_tokens": 30, "output_tokens": 4, "copilot_nano_aiu": 6_125_000_000}
+            return {"output": output, "usage": usage, "status": "completed"}
     monkeypatch.setattr(copilot, "Bridge", Bridge)
-    h = make_session(tmp_path, providers.Copilot.api_base, provider="copilot", model="test")
+    h = make_session(tmp_path, providers.Copilot.api_base, provider="copilot", model="test", pricing_per_token=None)
     agent = Agent(h)
     assert agent.run() == 0
     assert (tmp_path / "work" / "result.txt").read_text() == "done\n"
@@ -327,6 +330,25 @@ def test_provider_real_otto_loop_executes_bash_and_sees_edited_transcript(tmp_pa
     assert agent.meta["auth"] == "copilot"
     assert transcript(h)[-2]["content"] == "done" or any(i.get("content") == "done" for i in transcript(h))
     assert sent[0]["prompt"] == sent[1]["prompt"]
+    assert meta(h)["copilot_metered_calls"] == 2 and not agent.meta["cost_known"]
+    assert ui.footer_parts(agent)[1] == "12.25 AIC ≈$0.12"
+    row = {"meta": meta(h), "turns": 2, "updated": 0, "title": "test"}
+    assert "12.25 AIC ≈$0.12" in ui.session_rows([row])[0][1]
+
+
+def test_copilot_usage_distinguishes_zero_estimated_partial_and_unavailable(tmp_path):
+    agent = Agent(tmp_path)
+    agent.cfg.update(provider="copilot", model="auto", pricing_per_token={"input": 0.001})
+    assert ui.cost_text(agent) == "0 AIC ≈$0.00"
+    agent.account({"usage": {"input_tokens": 42}})
+    assert ui.cost_text(agent) == "≈4.2 AIC ≈$0.04 at API prices"
+    agent.meta["cost_known"] = False
+    assert ui.cost_text(agent) == "AIC unavailable"
+    agent.account({"usage": {"input_tokens": 42, "copilot_nano_aiu": 0}})
+    assert ui.cost_text(agent) == "≥0 AIC ≈$0.00 (1/2 calls reported)"
+    agent.account({"usage": {"input_tokens": 42, "copilot_nano_aiu": 250_000_000}})
+    assert ui.cost_text(agent) == "≥0.25 AIC <$0.01 (2/3 calls reported)"
+    assert agent.meta["cost_usd"] == 0.126
 
 
 def test_copilot_transcripts_convert_to_other_providers():

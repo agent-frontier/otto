@@ -75,7 +75,10 @@ contain both this version of Otto and the pinned Copilot SDK.
   or remove environment/GitHub CLI credentials. Revoke authorization in GitHub **Settings → Applications → Authorized
   OAuth Apps** if needed.
 - Copilot subscription allowances, AI Credits, budgets, model permissions, and organization policies still apply.
-  Subscription access is **not unlimited free API access**. Local Otto cost estimates are not your Copilot bill.
+  Subscription access is **not unlimited free API access**. The terminal footer and `/usage` show this session's
+  [AI Credits](https://docs.github.com/en/billing/concepts/product-billing/github-copilot-billing)
+  (AIC) at $0.01 per credit, not an extra charge. `≥` marks a subtotal when only some calls reported credits. If none
+  reported credits, `≈` before the credit count marks an estimate at API prices, when available.
 
 ## What runs where
 

@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import math
 import os
 import sys
 from typing import Any, Callable
@@ -163,6 +164,11 @@ class Turn:
                           "output_tokens": data.get("outputTokens") or 0,
                           "input_tokens_details": {"cached_tokens": data.get("cacheReadTokens") or 0,
                                                    "cache_write_tokens": data.get("cacheWriteTokens") or 0}}
+            # The SDK's separate `cost` field counts premium requests, not AI Credits.
+            usage = data.get("copilotUsage")
+            nano = usage.get("totalNanoAiu") if isinstance(usage, dict) else None
+            if type(nano) in (int, float) and math.isfinite(nano) and nano >= 0:
+                self.usage["copilot_nano_aiu"] = round(nano)
             self.finish = data.get("finishReason") or ""
             self.refusal = bool(data.get("contentFilterTriggered")) or self.finish == "content_filter"
         elif kind == "session.error":

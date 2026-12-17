@@ -183,8 +183,30 @@ def viewed_note(viewed: list[dict[str, Any]]) -> str:
     return f"{len(viewed)} image{'s' if len(viewed) != 1 else ''} · {shown}"
 
 
+def copilot_cost(m: dict[str, Any], long: bool) -> str:
+    """GitHub reports billionths of an AI Credit. A credit is worth one US cent, including plan usage."""
+    calls, metered = m.get("model_calls", 0), m.get("copilot_metered_calls", 0)
+    if calls and not metered:
+        if not m.get("cost_known", True) or not m.get("input_tokens") or m.get("cost_usd") is None:
+            return "AIC unavailable"
+        credits = m["cost_usd"] * 100
+        prefix, note = "≈", " at API prices"
+    else:
+        credits = m.get("copilot_nano_aiu", 0) / 1_000_000_000
+        prefix = "" if metered == calls else "≥"
+        note = f" ({metered}/{calls} calls reported)" if prefix else ""
+    count = f"{credits:,.2f}".rstrip("0").rstrip(".")
+    if 0 < credits < 0.01:
+        count = "<0.01"
+        prefix = ""
+    dollars = "<$0.01" if 0 < credits < 1 else f"≈${credits / 100:.2f}"
+    return f"{prefix}{count} AIC {dollars}" + (note if long else "")
+
+
 def cost_text(agent: Agent, long: bool = True) -> str:
     m = agent.meta
+    if agent.cfg.get("provider") == providers.COPILOT:
+        return copilot_cost(m, long)
     if not m.get("cost_known", True) or not m["input_tokens"]:
         return ""
     if m.get("auth") == "chatgpt":
@@ -212,10 +234,8 @@ def context_share(agent: Agent) -> float | None:
 def footer_parts(agent: Agent) -> tuple[str, str]:
     """The footer around its context bar: model and effort before it, cost after."""
     m, cfg = agent.meta, agent.cfg
-    after = []
-    if cost_text(agent, long=False) and m.get("cost_usd", 0) >= 0.01:
-        after.append(cost_text(agent, long=False))
-    return f"{cfg.get('model')} · {cfg.get('reasoning_effort')}", " · ".join(after)
+    show = cfg.get("provider") == providers.COPILOT or m.get("cost_usd", 0) >= 0.01
+    return f"{cfg.get('model')} · {cfg.get('reasoning_effort')}", cost_text(agent, long=False) if show else ""
 
 
 def key_text(env: str) -> str:
@@ -2584,7 +2604,9 @@ class Interactive:
             calls = m["model_calls"]
             self.say(f"This session: {calls} model call{'s' * (calls != 1)} · in {m['input_tokens']:,}{cached} · "
                      f"out {m['output_tokens']:,}{cost}")
-            if m.get("auth") == "chatgpt":           # the plan's limits are ChatGPT's to show
+            if self.agent.cfg.get("provider") == providers.COPILOT:
+                self.say("1 GitHub AI Credit (AIC) = $0.01. Your plan may cover these credits.", "dim")
+            elif m.get("auth") == "chatgpt":         # the plan's limits are ChatGPT's to show
                 self.say(f"Your ChatGPT plan's usage: {auth.USAGE_URL}", "dim")
         elif cmd == "/login":
             self.login()
@@ -3265,7 +3287,9 @@ def session_rows(found: list[dict[str, Any]], folders: bool = False) -> list[tup
     for s in found:
         m = s.get("meta") or {}
         cost = ""
-        if m.get("cost_known", True) and float(m.get("cost_usd") or 0) >= 0.01:
+        if m.get("auth") == "copilot":
+            cost = " · " + copilot_cost(m, long=False)
+        elif m.get("cost_known", True) and float(m.get("cost_usd") or 0) >= 0.01:
             cost = f" · {'≈' if m.get('auth') == 'chatgpt' else ''}${float(m.get('cost_usd') or 0):.2f}"
         calls = f"{s['turns']} call{'s' * (s['turns'] != 1)}"
         title = s["title"] or "(no title)"

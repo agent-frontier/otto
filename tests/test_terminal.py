@@ -260,6 +260,20 @@ def input_area(columns, footer, busy=False, commands=None):
                          style=style.pt_style(DARK), input=create_pipe_input().__enter__(), output=Sized(columns))
 
 
+def test_copilot_credits_and_dollars_stay_together_in_the_footer_and_usage(tmp_path):
+    buf = io.StringIO()
+    app = ui.Interactive(session.create(tmp_path, interactive=True), tmp_path,
+                         console=Console(file=buf, width=120), pt_output=DummyOutput())
+    app.agent.cfg.update(provider="copilot", model="auto", context_window=1000)
+    app.agent.account({"usage": {"input_tokens": 420, "copilot_nano_aiu": 123_000_000_000}})
+    for columns in (60, 80, 120):
+        line = plain(input_area(columns, app.footer_parts())._footer())
+        assert "123 AIC ≈$1.23" in line and get_cwidth(line) <= columns
+    app.handle("/usage")
+    assert "123 AIC ≈$1.23" in buf.getvalue() and "(AIC) = $0.01" in buf.getvalue()
+    assert "123 AIC ≈$1.23" in app.goodbye()
+
+
 def test_the_footer_gives_up_the_least_important_first_as_the_terminal_narrows():
     parts = ("gpt-6.1-sol · high", 0.42, "≈$1.23")
     area = input_area(160, parts)

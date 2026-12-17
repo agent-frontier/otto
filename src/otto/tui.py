@@ -1395,9 +1395,12 @@ class InputArea:
             left: Fragments = [("class:dim", "  " + model)] + ([("", "   ")] + hint if with_hint else [])
             return left, right, n, label
 
-        for bar, with_cost, with_hint, with_box in ((True, True, True, True), (False, True, True, True),
-                                                    (False, False, True, True), (False, False, flash, True),
-                                                    (False, False, flash, False)):
+        layouts = [(True, True, True, True), (False, True, True, True)]
+        if "AIC" in tail:
+            # Keep both units together even if that means giving up the shortcut hint.
+            layouts.append((False, True, flash, True))
+        layouts.extend([(False, False, True, True), (False, False, flash, True), (False, False, flash, False)])
+        for bar, with_cost, with_hint, with_box in layouts:
             left, right, n, label = build(nominal if bar else 0, with_cost, with_hint, with_box)
             over = size(left) + size(right) + 2 - width
             if over > 0 and n - over >= BAR_MIN:
