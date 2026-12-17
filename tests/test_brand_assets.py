@@ -25,7 +25,7 @@ def bus(root):
 
 
 def test_bus_and_wordmark_match_the_master_in_both_themes_and_readme():
-    original = bus(svg("assets/brand/bus.svg"))
+    original = bus(svg("docs/assets/bus.svg"))
     assert sum(tag == NS + "circle" for tag, _ in original) == 4  # two wheels and their hubs
     assert bus(svg("src/otto/web/favicon.svg")) == original
     paths = set()

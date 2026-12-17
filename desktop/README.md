@@ -47,6 +47,6 @@ See [release requirements](../docs/releasing.md) before distributing a build.
 
 ## Artwork
 
-Edit [the master bus](../assets/brand/bus.svg), then run `make brand`. It generates the web and README marks
+Edit [the master bus](../docs/assets/bus.svg), then run `make brand`. It generates the web and README marks
 and renders the favicon as a 1024 px icon. The macOS tile is 824 px with a margin and soft shadow.
 Commit the generated icons and `build/icons.json` with the source.

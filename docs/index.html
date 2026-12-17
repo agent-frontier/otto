@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Otto — A goal, not a script.</title>
+  <meta name="description" content="Otto gives a model a Bash shell and an editable conversation. You set the goal.">
+  <meta name="otto-revision" content="source">
+  <link rel="canonical" href="https://agent-frontier.github.io/otto/">
+  <meta property="og:title" content="Otto — A goal, not a script.">
+  <meta property="og:description" content="Starting fresh shouldn't mean losing what worked.">
+  <meta property="og:url" content="https://agent-frontier.github.io/otto/">
+  <meta property="og:image" content="https://raw.githubusercontent.com/agent-frontier/otto/main/desktop/build/icon.png">
+  <link rel="icon" href="assets/bus.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="home.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header>
+    <a class="logo" href="./" aria-label="Otto home">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="assets/readme-header-dark.svg">
+        <img src="assets/readme-header-light.svg" width="121" height="32" alt="Otto">
+      </picture>
+    </a>
+    <nav aria-label="Main">
+      <a href="#why">Why Otto</a>
+      <a href="wiki/">Wiki</a>
+      <a href="https://github.com/agent-frontier/otto">GitHub <span aria-hidden="true">↗</span></a>
+    </nav>
+  </header>
+  <main id="main">
+    <section class="hero" aria-labelledby="headline">
+      <div class="intro">
+        <p class="label"><span class="signal"></span> Open source · Local workbench</p>
+        <h1 id="headline">Give it a goal.<br><em>Not a script.</em></h1>
+        <p class="lede" data-readme="intro">Otto gives a model a Bash shell and a conversation it can edit.
+          You set the goal. The model chooses how to get there, what to keep in context
+          and which tools to build along the way.</p>
+        <div class="actions">
+          <a class="button" href="wiki/start.html">Start here <span aria-hidden="true">→</span></a>
+          <a class="secondary" href="wiki/">Explore the wiki</a>
+        </div>
+      </div>
+      <figure>
+        <svg viewBox="0 0 580 468" role="img" aria-labelledby="journey" xmlns="http://www.w3.org/2000/svg">
+          <title id="journey">The Otto bus taking the winding road through the hills</title>
+          <defs>
+            <clipPath id="land"><rect x="14" y="24" width="552" height="412" rx="112"/></clipPath>
+            <pattern id="dots" width="9" height="9" patternUnits="userSpaceOnUse">
+              <circle cx="3" cy="3" r="1.3" fill="#244f4b" opacity=".34"/>
+            </pattern>
+          </defs>
+          <g clip-path="url(#land)">
+            <path fill="#c4ede5" d="M0 0h580v460H0z"/>
+            <circle cx="399" cy="147" r="85" fill="#ffc549"/>
+            <path d="M46 130h174M316 167h254" fill="none" stroke="#fff9ea" stroke-width="7" stroke-linecap="round"/>
+            <path fill="#fff9ea" d="M64 130a28 28 0 0 1 44-21a42 42 0 0 1 78 21z
+              M413 168a25 25 0 0 1 32-19a33 33 0 0 1 65 1a18 18 0 0 1 26 18z"/>
+            <path fill="#78bb9a" d="M0 270 118 166Q140 148 162 164L294 255 398 191Q415 181 438 201L580 284V450H0Z"/>
+            <path fill="url(#dots)" d="M145 156 292 252 202 300Z"/>
+            <path fill="#387f72" d="M0 241Q95 203 217 266T448 246Q513 200 580 220V450H0Z"/>
+            <path fill="#1b514b" d="M0 285Q118 250 313 310T580 249V450H0Z"/>
+            <path fill="#fed589" d="M0 320Q84 302 217 320T580 298V455H0Z"/>
+            <path fill="#162f39" d="M-9 341Q140 307 355 330T593 312V399Q490 436 318 394T-9 405Z"/>
+            <path d="M-5 371Q136 337 337 363T586 355" fill="none" stroke="#fff2cb" stroke-width="5"
+                  stroke-linecap="round" stroke-dasharray="25 21"/>
+            <path d="M472 321V177" fill="none" stroke="#193540" stroke-width="8"/>
+            <rect x="442" y="163" width="60" height="62" rx="12" fill="#fff9ea" stroke="#193540" stroke-width="5"/>
+            <path d="M457 194h29m-11-11 11 11-11 11" stroke="#193540" stroke-linecap="round"
+                  stroke-linejoin="round" stroke-width="5" fill="none"/>
+            <ellipse cx="264" cy="335" rx="157" ry="10" fill="#0c2029" opacity=".8"/>
+            <image class="bus" x="95" y="137" width="322" height="215" href="assets/bus.svg"/>
+            <path d="m83 258-33 0m37 19-19 0" fill="none" stroke="#fff2cb" stroke-width="5" stroke-linecap="round"/>
+          </g>
+        </svg>
+      </figure>
+    </section>
+
+    <section class="why split" id="why" aria-labelledby="why-title">
+      <div>
+        <p class="label">Why Otto</p>
+        <h2 id="why-title">Keep what worked.</h2>
+        <p data-readme="why">Most projects take more than one try. Starting fresh helps,
+          but it shouldn't mean losing what worked.</p>
+        <p>We’re building a way for agents to try different approaches in separate workspaces.
+          You see what changed, what passed and what to keep.</p>
+        <a class="inline" href="wiki/why.html">Read the story <span aria-hidden="true">→</span></a>
+      </div>
+      <div class="ticket">
+        <p class="label">Design example · Checking a sales report</p>
+        <dl>
+          <div><dt>Morning exports</dt><dd>$34</dd></div>
+          <div><dt>Evening exports</dt><dd>$18</dd></div>
+          <div><dt>One order counted twice</dt><dd>−$12</dd></div>
+          <div><dt>Verified total</dt><dd>$40</dd></div>
+        </dl>
+        <p>A new attempt can use the failed check without having to read the whole conversation.</p>
+      </div>
+    </section>
+
+    <section class="state" aria-labelledby="state-title">
+      <p class="label">Project status</p>
+      <h2 id="state-title">What can I use?</h2>
+      <dl data-readme="status">
+        <div>
+          <dt><span>Available now</span></dt>
+          <dd>Terminal and browser sessions, editable context, usage, checkpoints and an Electron workbench.</dd>
+        </div>
+        <div>
+          <dt><span>Experimental</span></dt>
+          <dd>GitHub Copilot through the optional Python SDK adapter.</dd>
+        </div>
+        <div>
+          <dt><span>Planned</span></dt>
+          <dd>Rust and Tauri, isolated parallel attempts, independent checks and shared lessons.</dd>
+        </div>
+      </dl>
+    </section>
+
+    <section class="start split" aria-labelledby="start-title">
+      <div>
+        <p class="label">From source</p>
+        <h2 id="start-title">Try it locally.</h2>
+        <p>Use Git and uv on Linux, macOS or Windows with WSL2. The version check doesn’t call a model.</p>
+        <p><strong>Before your first task:</strong> Bash runs with your permissions. The current app
+          isn’t sandboxed. <a href="wiki/security.html">Read the safety guide.</a></p>
+      </div>
+      <div class="shell">
+        <span>Terminal</span>
+        <pre tabindex="0" aria-label="Install from source"><code
+          data-readme="start">git clone https://github.com/agent-frontier/otto.git
+cd otto
+uv sync --locked --python 3.12 --extra dev
+uv run --no-sync otto --version</code></pre>
+        <a href="wiki/copilot.html">Connect GitHub Copilot <span aria-hidden="true">→</span></a>
+      </div>
+    </section>
+  </main>
+  <footer>
+    <p>Otto is an independent, MIT-licensed project.</p>
+    <nav aria-label="More">
+      <a href="wiki/architecture.html">Architecture</a>
+      <a href="wiki/learning.html">Privacy</a>
+      <a href="wiki/build.html">Build</a>
+      <a href="https://github.com/agent-frontier/otto/blob/main/LICENSE">License</a>
+    </nav>
+  </footer>
+  <nav class="languages" aria-label="Translated introductions">
+    <a lang="es" href="https://github.com/agent-frontier/otto/blob/main/README.es.md">Español</a>
+    <a lang="fr" href="https://github.com/agent-frontier/otto/blob/main/README.fr.md">Français</a>
+    <a lang="ja" href="https://github.com/agent-frontier/otto/blob/main/README.ja.md">日本語</a>
+    <a lang="ko" href="https://github.com/agent-frontier/otto/blob/main/README.ko.md">한국어</a>
+    <a lang="zh-CN" href="https://github.com/agent-frontier/otto/blob/main/README.zh-CN.md">简体中文</a>
+  </nav>
+</body>
+</html>

@@ -10,6 +10,7 @@ TEST_SHARDS = $(if $(strip $(PYTEST_ARGS)),1,$(SHARDS))
 SHARD = $(RUN) python .github/scripts/ci.py parallel --shards $(TEST_SHARDS) -- $(RUN) pytest -q
 
 .PHONY: help setup build run lint runtime-check test browser check brand desktop-deps desktop-check desktop
+.PHONY: site site-check serve
 
 help: ## Show build and verification commands
 	@awk -F ':.*## ' '/^[a-z][a-z-]*:.*## / {printf "  make %-16s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -42,6 +43,16 @@ check: lint runtime-check test ## Run the local core checks
 brand: ## Regenerate the bus artwork from the master SVG
 	$(UV) run --no-project --python $(PYTHON) python scripts/brand.py
 	$(UV) run --no-project --python $(PYTHON) desktop/scripts/render-icons.py
+
+site: ## Build the public homepage and wiki with mdBook 0.5.4
+	$(UV) run --no-project --python $(PYTHON) python scripts/pages.py build
+
+site-check: setup site ## Validate the actual site and wiki in a local browser
+	OTTO_SITE_DIR="$(CURDIR)/build/pages/otto" $(RUN) pytest -q --require-browser \
+	  tests/test_otto_pages.py tests/test_otto_wiki.py tests/test_otto_docs.py
+
+serve: site ## Preview at http://127.0.0.1:8080/otto/
+	$(UV) run --no-project --python $(PYTHON) python -m http.server 8080 --bind 127.0.0.1 --directory build/pages
 
 desktop/node_modules/.package-lock.json: desktop/package.json desktop/package-lock.json
 	cd desktop && npm ci

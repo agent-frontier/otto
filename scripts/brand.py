@@ -3,7 +3,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 WEB = ROOT / "src/otto/web"
-BUS = (ROOT / "assets/brand/bus.svg").read_text(encoding="utf-8")
+BUS = (ROOT / "docs/assets/bus.svg").read_text(encoding="utf-8")
 MARK = BUS[BUS.index('  <g class="mark">'):BUS.index("</svg>")]
 WORD = """  <g class="word">
     <path fill="{ink}" fill-rule="evenodd" d="

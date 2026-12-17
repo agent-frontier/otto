@@ -23,8 +23,18 @@ installed [Copilot adapter](copilot.md).
 | `make browser` | Exercise the real browser. Set `OTTO_CHROME` if it isn't on PATH. |
 | `make desktop-check` | Check locked npm dependencies, the audit and update logic. |
 | `make desktop` | Package the [Electron desktop](../desktop/README.md) for this host. |
-| `make brand` | Regenerate logos and icons after editing `assets/brand/bus.svg`. |
+| `make brand` | Regenerate logos and icons after editing `docs/assets/bus.svg`. |
 
 Override `PYTHON=3.12` or `SHARDS=3` on the Make command line. No target above publishes artifacts.
+
+## Website
+
+The homepage is [docs/index.html](../docs/index.html). It works as plain HTML. The wiki is built from these
+Markdown files, in the order listed in [SUMMARY.md](../docs/SUMMARY.md). Edit a guide once, not the generated HTML.
+
+Install [mdBook 0.5.4](https://github.com/rust-lang/mdBook/releases/tag/v0.5.4) on PATH or set `MDBOOK`
+to its executable. Run `make site-check` to build, check local links and exercise a real browser.
+Use `make serve` and open `http://127.0.0.1:8080/otto/` to preview the same project URL layout locally.
+Only `build/pages/otto` belongs in the Pages artifact. Don't publish the checkout or the application UI.
 
 [CI](ci.md) · [Release checklist](releasing.md) · [Contributing](../CONTRIBUTING.md)
