@@ -1,0 +1,15 @@
+name: space-boundaries
+description: Approved resources without general network or checkout access.
+tier: 3
+target:
+  kind: cli
+  start: "cargo test --locked -p otto-space --test egress"
+setup:
+  - Use two real isolated spaces, an inert permitted fixture and independent request counters.
+steps:
+  - action: Fetch an approved input, then change the destination and revoke the grant mid-run.
+    expect: The permitted input arrives. Disallowed targets receive no requests. The operator sees a useful refusal.
+  - action: Compare both output manifests and the original directory after cancelling a busy worker.
+    expect: No foreign files or control data are visible. Owned descendants stop and private evidence remains.
+  - action: Start again with a required controller unavailable.
+    expect: Admission stops with an actionable prerequisite message; no command runs on the host instead.

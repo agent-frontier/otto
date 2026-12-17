@@ -1,0 +1,21 @@
+name: pages
+description: The live site is not a stale 200 or a second copy of the guide.
+tier: 1
+target:
+  kind: http
+  start: "https://agent-frontier.github.io/otto/"
+setup:
+  - Before publication serve the staged artifact under the same subpath. After deployment use the public URL.
+steps:
+  - action: Visit on a narrow screen, then a desktop; read the lead and follow Start here without scripts.
+    expect: The bus, purpose, status, safe start and source link are legible. No misleading download link.
+  - action: Search for Wiggum, open its wiki page directly, refresh, follow a fragment and return home.
+    expect: Correct prefix, images, styles, anchors and navigation. No accidental requests to a local application.
+  - action: Navigate to learning from related topics and follow Edit on GitHub.
+    expect: The reader finds what stays private and reaches the exact backing Markdown file, not a second wiki.
+  - action: Change an allowlisted guide in a preview branch and inspect the generated page and deployment permissions.
+    expect: Exactly one source edit updates the guide. The preview cannot deploy or alter the live revision.
+  - action: Compare the production revision with the authorized deployment, including a stale-success fixture.
+    expect: A stale 200 fails the check. The current version matches the tested artifact and supports rollback.
+  - action: Open the public GitHub Wiki Home and follow the documentation link.
+    expect: A short pointer opens the same Pages wiki, with no second copy of the guides.

@@ -1,0 +1,15 @@
+name: desktop
+description: Follow a real Windows window across a busy Linux session.
+tier: 1
+target:
+  kind: cli
+  start: "cargo xtask desktop-smoke --case workbench"
+setup:
+  - Use Windows x64 WebView2 and a disposable WSL2 distro with a fixture provider.
+steps:
+  - action: Using only the keyboard, start two lanes and close the window while one produces output.
+    expect: A visible owner retains work. The CLI sees the same run, budget and two independent revisions.
+  - action: Reopen after replay capacity is exceeded and stop only the second lane.
+    expect: One coherent snapshot, no repeated action, one terminal result per lane and no lost draft.
+  - action: Inspect the accepted change, the failed lane's reason and the evidence behind one lesson.
+    expect: The operator can distinguish proposed, validated and delivered work and reverse a private choice.

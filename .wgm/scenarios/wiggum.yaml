@@ -1,0 +1,15 @@
+name: wiggum
+description: Finish dependent work from a plain project with fresh Wiggum attempts.
+tier: 1
+target:
+  kind: cli
+  start: "cargo test --locked -p otto-service --test wiggum"
+setup:
+  - Use a non-repository collection, two independent transforms and a deliverable depending on both.
+steps:
+  - action: Plan, then run exactly one attempt, disconnect and return.
+    expect: Planning runs no worker. One attempt leaves one result. The original folder remains unchanged.
+  - action: Resume with a changed private integration head and one previously failed check.
+    expect: The next clean context can see relevant evidence, not a prior conversation. The combined output is checked.
+  - action: Make a downstream item depend on an outcome that has not passed.
+    expect: It stays blocked even if a worker says it is done. Explicit export writes only reviewed deliverables.

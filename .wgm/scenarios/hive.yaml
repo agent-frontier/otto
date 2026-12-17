@@ -1,0 +1,15 @@
+name: hive
+description: A second project benefits from evidence without inheriting the first project's data.
+tier: 2
+target:
+  kind: cli
+  start: "cargo test --locked -p otto-hive --test boundaries"
+setup:
+  - Use two compatible projects, one incompatible project and a local recording endpoint with no real accounts.
+steps:
+  - action: Submit duplicate success claims, an unsupported assertion and a genuine paired improvement.
+    expect: Only independent verified evidence contributes to the local hint. No external report is sent.
+  - action: Look up relevant hints from each project after a restart.
+    expect: The compatible one gets anonymous advice only. No source text, owner, path or commands cross projects.
+  - action: Revoke a queued external share and retract the underlying evidence.
+    expect: No delivery occurs on retry; obsolete advice disappears. Private source records stay project-scoped.

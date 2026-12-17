@@ -1,0 +1,15 @@
+name: native-turn
+description: Prove the model chooses an action and owns editable context, not host policy.
+tier: 1
+target:
+  kind: cli
+  start: "cargo test --locked -p otto --test headless"
+setup:
+  - Use the pinned native pack and a loopback reply fixture in a clean account with a rootless worker.
+steps:
+  - action: Start a task whose first response requests one shell action that edits context and writes an output.
+    expect: Only one action is executed inside the worker. The next short request contains the edit and result once.
+  - action: Let the final reply finish; reopen the evidence from a separate client.
+    expect: The final answer is distinct from progress. The original action is still in the record.
+  - action: Repeat with an incomplete reply and a refusal containing a pending call.
+    expect: The former is not final. The latter stops without executing the call or using another provider.

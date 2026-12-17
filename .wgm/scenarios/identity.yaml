@@ -1,0 +1,15 @@
+name: identity
+description: First contact with Otto after the hard cut.
+tier: 1
+target:
+  kind: cli
+  start: "uv run otto --version"
+setup:
+  - Use a temporary account with an inert marker in an old product directory and no service credentials.
+steps:
+  - action: Follow the first offline path in each current README and inspect the built wheel's entry points.
+    expect: Only Otto launches. The command, package and installer agree. No old state is opened or changed.
+  - action: Compare the bus in a light window, dark window, small icon and narrow terminal with motion disabled.
+    expect: One recognizable bus or text fallback; no signature flash, blocked input or clipped foreground text.
+  - action: Read only the lead, status and first command as a new visitor.
+    expect: They explain why multiple attempts help, what works now and where commands run without borrowed claims.

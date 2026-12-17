@@ -1,0 +1,15 @@
+name: recovery
+description: No duplicate acceptance after a failure between durable stores.
+tier: 3
+target:
+  kind: cli
+  start: "cargo xtask soak --queued 1000 --real 16 --slots 2 --faults all"
+setup:
+  - Use a disposable project and fake provider, not a production workspace or account.
+steps:
+  - action: Interrupt after external claim, after output freeze, after close and before private-head activation.
+    expect: Recovery attaches to a matching receipt or parks that item. No stale result can be integrated.
+  - action: Simulate a delayed SDK response, unavailable work store, full disk and unsuccessful container cleanup.
+    expect: Work stays bounded; cleanup ownership is retained. No possibly billed request is resubmitted.
+  - action: Restore dependencies, reconcile and resume eligible work.
+    expect: Each item has one accepted result or a visible reason for stopping. No dangling unowned resource remains.

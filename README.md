@@ -15,7 +15,7 @@ The model chooses how to get there, what to remember and which tools to build al
 <!-- /otto:why -->
 
 [Project](https://agent-frontier.github.io/otto/) · [Search the wiki](https://agent-frontier.github.io/otto/wiki/)
-· [Glossary](docs/glossary.md) · [Safety](docs/security.md)
+· [Glossary](docs/glossary.md) · [Roadmap](ROADMAP.md) · [Safety](docs/security.md)
 
 [Español](README.es.md) · [Français](README.fr.md) · [日本語](README.ja.md) · [한국어](README.ko.md) ·
 [简体中文](README.zh-CN.md)

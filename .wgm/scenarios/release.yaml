@@ -1,0 +1,15 @@
+name: release
+description: One download, no implicit tool installation and a recoverable upgrade.
+tier: 3
+target:
+  kind: cli
+  start: "cargo xtask demo --packaged --offline --distro Otto-Test"
+setup:
+  - Use clean Windows and Linux profiles with only declared OS prerequisites and a test-signed build.
+steps:
+  - action: Install without network access, run diagnostics and execute a code and data project.
+    expect: SDK, Beads, Dolt, jj and worker/compiler images resolve from the verified release, not global tools.
+  - action: Stage a damaged upgrade while a task runs and reopen the workbench after a distro restart.
+    expect: The current release and data remain usable. Recovery is explicit and interrupted work is not replayed.
+  - action: Compare an independently source-built download, then uninstall the test build.
+    expect: Component identities and capabilities agree. No user project, unrelated installation or distro is removed.

@@ -1,0 +1,15 @@
+name: fork
+description: Let an agent change its method without choosing its own verdict.
+tier: 2
+target:
+  kind: cli
+  start: "cargo test --locked -p otto-lab --test promotion"
+setup:
+  - Use a sealed compiler image, private task cases and a deterministic paired response source.
+steps:
+  - action: Build and compare an improved worker and a faster worker that omits required output.
+    expect: Only the complete improvement reaches a canary. Neither worker has evaluator or release authority.
+  - action: Stop during activation, restart, and cause the canary to fail.
+    expect: Exactly one active project version resolves to the incumbent. Evidence explains the rollback.
+  - action: Reopen an unrelated project with similar data.
+    expect: There is no transferred executable, automatic grant or new global instruction.

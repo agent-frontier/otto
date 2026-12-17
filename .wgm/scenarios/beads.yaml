@@ -1,0 +1,15 @@
+name: beads
+description: Use the full Beads tool without installing a second toolchain.
+tier: 2
+target:
+  kind: cli
+  start: "cargo xtask bd-contract --suite inventory"
+setup:
+  - Compare the packaged tool and separately pinned upstream release on equivalent private fixtures.
+steps:
+  - action: Inspect command inventory and schema, exercise a work dependency and race two claimants.
+    expect: The public tree matches. Only the winner renews; an old claimant cannot close someone else's item.
+  - action: Record, recall, cap, supersede and forget project knowledge, then inspect a fresh session.
+    expect: Project facts obey the chosen store's semantics; old context is not replayed.
+  - action: Restore a backup and exchange work with a separate peer. Interrupt one local connector.
+    expect: History and deletion semantics match upstream, no silent storage substitution and no hidden successful sync.
