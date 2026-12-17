@@ -26,7 +26,7 @@ otto skills           # the skills a session here is told about
 otto acp              # ACP v1 over stdio for editors and other clients (see acp.md)
 otto web              # the same sessions in a browser window (see below)
 otto mcp              # MCP servers: list, add (--persistent for long-lived stdio), remove (see below)
-otto sessions         # list (--all), `sessions export <id> [-o page.html]`, `sessions rm <id>`
+otto sessions         # list (--all), `sessions export <id> [-o page.html | --edn]`, `sessions rm <id>`
 otto stats            # token use over the last 7 days, next to Codex and Claude Code from their local logs
 otto doctor           # offline environment and security self-check (no API calls)
 otto gc               # reclaim disk space under ~/.otto (--days 30, --dry-run)
@@ -152,6 +152,23 @@ Otto looks in `~/.otto/skills/`, and in a folder you trust also in `.agents/skil
 description and path, and reads the file itself when a task matches; nothing of a skill is in the context until
 then. `otto skills` (or `/skills`) lists what a session is told about. Without skills the first message is what
 it was. `/NAME` (a skill's name) asks the model to use that skill.
+
+### Past sessions as Datalog
+
+`otto sessions export --edn` writes this folder's sessions (`--all` for every folder, or one session ID) as facts
+for [janus-datalog](https://github.com/wbrown/janus-datalog): sessions, turns with their prompt, answer and
+status, and each command with its exit code and the end of its output. janus queries the file directly:
+
+```sh
+otto sessions export --edn -o sessions.edn
+datalog -db sessions.edn -query '[:find ?cmd ?exit :where [?c :command/exit ?exit] [(!= ?exit 0)]
+                                  [?c :command/text ?cmd]]'
+```
+
+`make janus` in an Otto checkout installs janus's `datalog` command (pinned, with Go) into `~/.local/bin` and the
+[`janus-datalog` skill](../skills/janus-datalog/SKILL.md) into `~/.otto/skills/`. The skill shows the model the
+facts, example queries and a notes database that lasts across sessions. Remove both files to turn it off. The
+export holds your prompts and command output: keep it local.
 
 ### Your own commands
 

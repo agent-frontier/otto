@@ -181,6 +181,21 @@ uv run pytest -q tests/test_web_composer.py tests/test_web_attachments.py tests/
 - **Review:** Direct review under host small-diff rules.
 - **Status:** done
 
+### M1 - Query past sessions with janus-datalog
+- **Objective:** Let the model and the person recall earlier sessions with Datalog, without a new dependency.
+- **Files/areas:** src/otto/datalog.py, src/otto/cli.py, tests/test_datalog.py, skills/janus-datalog/SKILL.md,
+  Makefile, docs/usage.md
+- **Validation:** `uv run --no-sync pytest -q tests/test_datalog.py`
+- **Checks:** Repository pyflakes; docs, pages and packaging tests; `make janus` with a scratch home.
+- **Acceptance:** `otto sessions export --edn` writes janus's dump format with the standard library only, one
+  datom per line under janus's 1 MiB line limit. Identities equal janus's own for the same seeds. Rewound turns
+  are left out. The skill is opt-in through `make janus` and pins janus v0.16.3. Prompt and tool specs unchanged.
+- **Rugged review:** RUGGED (2026-12-17 UTC, Quick inline). janus v0.16.3 loaded a real 3-session export and
+  every query in the skill, its grep follow-up and its notes database ran as written.
+- **Evidence:** Four new tests pass, including a round trip through janus when its command is installed.
+- **Review:** Direct review under host small-diff rules.
+- **Status:** done
+
 ### B0 - Fence off the old installer, update and release destinations
 - **Objective:** I1. Start the hard cut with a small fail-closed identity check, before any native work.
 - **Files/areas:** install.sh, src/freehand/cli.py, desktop/, .github/workflows/, tests/

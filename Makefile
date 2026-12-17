@@ -5,12 +5,15 @@ CARGO ?= cargo
 PYTHON ?= 3.12
 SHARDS ?= 3
 PYTEST_ARGS ?=
+GO ?= go
+JANUS ?= v0.16.3
+OTTO_HOME ?= $(HOME)/.otto
 RUN = $(UV) run --no-sync --python $(PYTHON)
 # Small selections may leave an empty shard, which pytest correctly treats as an error.
 TEST_SHARDS = $(if $(strip $(PYTEST_ARGS)),1,$(SHARDS))
 SHARD = $(RUN) python .github/scripts/ci.py parallel --shards $(TEST_SHARDS) -- $(RUN) pytest -q
 
-.PHONY: help setup install update build run lint runtime-check test browser check brand
+.PHONY: help setup install update janus build run lint runtime-check test browser check brand
 .PHONY: desktop-deps desktop-check desktop
 .PHONY: site site-check serve
 .PHONY: web copilot-web native-setup native-check
@@ -27,6 +30,11 @@ install: ## Install otto for your user with Copilot support on Python 3.11+
 update: ## Fast-forward the current branch and reinstall Otto
 	git pull --ff-only
 	$(MAKE) install
+
+janus: ## Install janus-datalog's datalog command and the skill that queries past sessions
+	GOBIN="$(HOME)/.local/bin" $(GO) install github.com/wbrown/janus-datalog/cmd/datalog@$(JANUS)
+	mkdir -p "$(OTTO_HOME)/skills/janus-datalog"
+	cp skills/janus-datalog/SKILL.md "$(OTTO_HOME)/skills/janus-datalog/SKILL.md"
 
 build: setup ## Build a source archive and wheel in dist/
 	$(UV) build --python $(PYTHON)

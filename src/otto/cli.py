@@ -716,11 +716,16 @@ def run_interactive(cwd: Path, args: argparse.Namespace, overrides: dict[str, An
 
 def cmd_sessions(args: argparse.Namespace) -> int:
     from otto import session
+    if args.action == "export" and args.edn and not args.id:
+        dirs = [r["path"] for r in session.all_sessions() if args.all or r.get("cwd") == str(Path.cwd())]
+        return _write_facts(sorted(dirs, key=lambda d: d.name), args.output)
     if args.action in ("rm", "export"):
         d = session.find(args.id) if args.id else None
         if d is None:
             print(f"No single session matches {args.id!r} (see `otto sessions`).", file=sys.stderr)
             return 1
+        if args.action == "export" and args.edn:
+            return _write_facts([d], args.output)
         if args.action == "export":
             from otto import export
             html = args.html or bool(args.output and args.output.lower().endswith((".html", ".htm")))
@@ -751,6 +756,18 @@ def cmd_sessions(args: argparse.Namespace) -> int:
               f"{(r.get('title') or '(untitled)')[:60]}{where}")
     if not rows:
         print("No sessions here yet." if not args.all else "No sessions yet.")
+    return 0
+
+
+def _write_facts(dirs: list[Path], output: str | None) -> int:
+    """Sessions as janus-datalog facts (see otto/datalog.py), to *output* or stdout."""
+    from otto import datalog
+    text = datalog.export_edn(dirs)
+    if output:
+        Path(output).write_text(text, encoding="utf-8")
+        print(f"Exported {len(dirs)} session{'s' * (len(dirs) != 1)} to {output}")
+    else:
+        sys.stdout.write(text)
     return 0
 
 
@@ -1280,10 +1297,13 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("sessions", help="list, export or delete sessions")
     p.add_argument("action", nargs="?", choices=["list", "export", "rm"], default="list")
     p.add_argument("id", nargs="?", help="session ID (a unique prefix is enough)")
-    p.add_argument("--all", action="store_true", help="list sessions from every directory")
+    p.add_argument("--all", action="store_true", help="list (or with --edn, export) sessions from every directory")
     p.add_argument("--limit", type=int, default=30)
     p.add_argument("-o", "--output", help="export: write to this file instead of stdout (.html for a web page)")
-    p.add_argument("--html", action="store_true", help="export: a self-contained web page instead of Markdown")
+    form = p.add_mutually_exclusive_group()
+    form.add_argument("--html", action="store_true", help="export: a self-contained web page instead of Markdown")
+    form.add_argument("--edn", action="store_true", help="export: janus-datalog facts; without an ID, every "
+                      "session here (with --all, everywhere)")
     p.add_argument("-y", "--yes", action="store_true", help="rm: do not ask")
     p.set_defaults(func=cmd_sessions)
     p = sub.add_parser("trace", help="what each model call of a session was sent and got back")
