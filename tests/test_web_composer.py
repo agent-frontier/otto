@@ -122,6 +122,31 @@ def test_bus_logo_fits_the_viewbox_and_remains_visible_at_favicon_size(page):
     assert result == [True, True, True]
 
 
+@pytest.mark.parametrize("size", [16, 32])
+def test_bus_logo_keeps_distinct_windows_and_wheels_on_the_favicon_tile(page, size):
+    # An opaque tile still has nontransparent pixels if the whole bus disappears.
+    result = page.eval("""(async size => {
+      const icon = new Image();
+      icon.src = 'favicon.svg';
+      await icon.decode();
+      const ctx = document.createElement('canvas').getContext('2d');
+      ctx.drawImage(icon, 0, 0, size, size);
+      const pixels = ctx.getImageData(0, 0, size, size).data;
+      const amber = pixels.some((r, i) => i %% 4 === 0 && r > 200 && pixels[i+1] > 100 && pixels[i+2] < 120);
+      function inkRuns(height) {
+        const y = Math.floor(size * height);
+        let row = '';
+        for (let x = size / 8; x < 7 * size / 8; x++) {
+          const i = 4 * (y * size + x);
+          row += pixels[i+3] > 128 && pixels[i] < 128 ? '#' : ' ';
+        }
+        return (row.match(/#+/g) || []).length;
+      }
+      return {amber, windows: inkRuns(.4), wheels: inkRuns(.72)};
+    })(%d)""" % size)
+    assert result == {"amber": True, "windows": 3, "wheels": 2}
+
+
 def test_a_steer_receipt_does_not_remove_an_earlier_queued_followup(page):
     page.eval("view.waiting = ['later', 'now'].map(text => {"
               "const n=el('div','note queued',text); n.dataset.text=text; log.append(n); return n;})")

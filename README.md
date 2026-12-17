@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme-header-dark.svg?v=otto-1">
-    <img src="docs/assets/readme-header-light.svg?v=otto-1" alt="Otto" width="440">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme-header-dark.svg?v=otto-2">
+    <img src="docs/assets/readme-header-light.svg?v=otto-2" alt="Otto" width="440">
   </picture>
 </p>
 
