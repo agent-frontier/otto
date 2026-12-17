@@ -3,7 +3,7 @@
   "productName": "Freehand",
   "version": "0.1.5",
   "description": "A local-first AI workbench with a bundled Freehand CLI.",
-  "homepage": "https://github.com/microsoft/FreeHand",
+  "homepage": "https://github.com/agent-frontier/otto",
   "license": "MIT",
   "private": true,
   "main": "main.js",
@@ -11,7 +11,7 @@
     "start": "electron .",
     "smoke": "FREEHAND_DESKTOP_SMOKE=1 electron .",
     "app": "npm run bundle:cli && node scripts/dev-app.js",
-    "dist": "npm run bundle:cli && electron-builder",
+    "dist": "npm run bundle:cli && electron-builder --publish never",
     "bundle:cli": "sh scripts/bundle-cli.sh",
     "test:build-deps": "node ../tests/desktop_build_dependencies.js",
     "test:updates": "node ../tests/desktop_updates.js && node ../tests/desktop_release_updates.js"
@@ -22,7 +22,7 @@
     "js-yaml": "^4.3.2"
   },
   "build": {
-    "appId": "com.microsoft.freehand",
+    "appId": "io.github.agent-frontier.otto",
     "files": [
       "main.js",
       "preload.js",
@@ -44,7 +44,8 @@
       ],
       "icon": "build/icon-mac.png",
       "hardenedRuntime": true,
-      "notarize": true,
+      "identity": null,
+      "notarize": false,
       "entitlements": "build/entitlements.mac.plist"
     },
     "linux": {
@@ -69,8 +70,8 @@
     "publish": [
       {
         "provider": "github",
-        "owner": "microsoft",
-        "repo": "FreeHand",
+        "owner": "agent-frontier",
+        "repo": "otto",
         "releaseType": "draft",
         "channel": "latest"
       }
@@ -89,6 +90,7 @@
   "engines": {
     "node": ">=22.12.0"
   },
+  "ottoUpdatesEnabled": false,
   "freehandUpdateChannel": "preview",
   "freehandMacSigned": false
 }

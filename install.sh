@@ -1,13 +1,20 @@
 #!/bin/sh
 # Install Freehand with uv, which also provides the Python it runs on; nothing else needs to be installed first.
 #
-#   curl -LsSf https://raw.githubusercontent.com/microsoft/FreeHand/main/install.sh | sh
+#   curl -LsSf https://raw.githubusercontent.com/agent-frontier/otto/main/install.sh | sh
 #
-# Freehand is built from its source on GitHub; it is not published on PyPI yet. FREEHAND_INSTALL_SPEC picks something
-# else to install, for example a local checkout. Run it again, or `freehand update`, to upgrade.
+# FREEHAND_INSTALL_SPEC may point at a local checkout for an offline source build.
 set -eu
 
-spec="${FREEHAND_INSTALL_SPEC:-git+https://github.com/microsoft/FreeHand}"
+source_url=git+https://github.com/agent-frontier/otto
+spec="${FREEHAND_INSTALL_SPEC:-$source_url}"
+if [ "$spec" != "$source_url" ]; then
+    if [ ! -f "$spec/pyproject.toml" ]; then
+        echo "error: FREEHAND_INSTALL_SPEC must name a local checkout" >&2
+        exit 2
+    fi
+    spec=$(CDPATH= cd -- "$spec" && pwd -P)
+fi
 caller_path="$PATH"     # the PATH of the shell that ran this, which is where `freehand` is typed next
 
 if ! command -v uv >/dev/null 2>&1; then

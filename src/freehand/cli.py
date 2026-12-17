@@ -19,8 +19,7 @@ from freehand.runtime import agent as runtime
 from freehand.runtime import auth, providers
 
 PROMPT = Path(__file__).resolve().parent / "prompt.md"
-DIST = "freehand-ai"                 # the distribution name; the command and the package are called freehand
-SOURCE = "git+https://github.com/microsoft/FreeHand"     # where install.sh builds it from; not on PyPI yet
+SOURCE = "git+https://github.com/agent-frontier/otto"
 CHECK_MODEL = "gpt-6.1-sol"          # live checks use this model by default, not the benchmark model (gpt-6-astra)
 # `freehand login <service>` saves an API key under the variable the provider reads it from.
 KEY_SERVICES = {
@@ -1180,16 +1179,25 @@ def update_command(prefix: Path, package_file: Path) -> list[str] | None:
     if "site-packages" not in package_file.resolve().parts:
         return None
     if (prefix / "uv-receipt.toml").exists():
-        return ["uv", "tool", "upgrade", DIST]
-    if (prefix / "pipx_metadata.json").exists():
-        return ["pipx", "upgrade", DIST]
+        return ["uv", "tool", "install", "--upgrade", SOURCE]
+    receipt = prefix / "pipx_metadata.json"
+    if receipt.exists():
+        data = json.loads(receipt.read_text(encoding="utf-8"))
+        main = data.get("main_package") if isinstance(data, dict) else None
+        if not isinstance(main, dict) or main.get("package_or_url") != SOURCE:
+            raise ValueError("The pipx installation is not from this fork. Update it from its original source.")
+        return ["pipx", "upgrade", prefix.name]
     # pip keeps an installation from a Git URL whose version has not changed, which is most new commits
     return [sys.executable, "-m", "pip", "install", "--upgrade", "--force-reinstall", SOURCE]
 
 
 def cmd_update(args: argparse.Namespace) -> int:
     import freehand
-    cmd = update_command(Path(sys.prefix), Path(freehand.__file__))
+    try:
+        cmd = update_command(Path(sys.prefix), Path(freehand.__file__))
+    except (ValueError, OSError) as exc:
+        print(f"Cannot verify the installation: {exc}", file=sys.stderr)
+        return 1
     if cmd is None:
         print(f"Freehand {__version__} runs from a source checkout at {Path(freehand.__file__).resolve().parents[2]}; "
               "update it with git pull.")
@@ -1209,7 +1217,7 @@ def main(argv: list[str] | None = None) -> int:
             "Run Freehand inside WSL2 instead:\n"
             "  1. PowerShell: wsl --install\n"
             "  2. Inside WSL2: "
-            "curl -LsSf https://raw.githubusercontent.com/microsoft/FreeHand/main/install.sh | sh",
+            "curl -LsSf https://raw.githubusercontent.com/agent-frontier/otto/main/install.sh | sh",
             file=sys.stderr,
         )
         return 2

@@ -1,5 +1,8 @@
 # Releasing Freehand
 
+**Fork status:** Python builds are manual artifacts, not PyPI releases. Desktop update checks are disabled.
+Publishing a desktop draft requires both explicit dispatch and `OTTO_DESKTOP_RELEASES=enabled` on this fork.
+
 ## Required checks
 
 Both the tag-triggered PyPI release and the manually triggered desktop release call

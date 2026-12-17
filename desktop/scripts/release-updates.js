@@ -5,7 +5,7 @@ const crypto = require("node:crypto");
 const { execFileSync } = require("node:child_process");
 const yaml = require("js-yaml");
 const semver = require("semver");
-const REPO = "microsoft/FreeHand";
+const REPO = "agent-frontier/otto";
 
 function settings(version, channel, macSigned) {
   if (semver.valid(version) !== version || !["preview", "stable"].includes(channel)
@@ -86,7 +86,8 @@ async function merge(input, output, { version, channel, macSigned }) {
   fs.writeFileSync(path.join(output, "SHA256SUMS-desktop.txt"), checksums.join("\n") + "\n");
 }
 
-function publish(directory, { version, channel, macSigned, commit }, run = execFileSync) {
+function publish(directory, { version, channel, macSigned, commit, enabled }, run = execFileSync) {
+  if (enabled !== true) throw new Error("Desktop publication is disabled");
   settings(version, channel, macSigned);
   if (!/^[a-f0-9]{40}$/.test(commit)) throw new Error("A full release commit is required");
   const gh = (args) => run("gh", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
@@ -124,7 +125,6 @@ function publish(directory, { version, channel, macSigned, commit }, run = execF
   if (!macSigned) {
     notes.push("macOS previews are ad-hoc signed, not notarized. Install manually; no in-place Mac updates.");
   }
-  notes.push("Users of 0.1.0/0.1.1 must install a release containing the new updater manually once.");
   gh(["release", "create", tag, ...files, "--repo", REPO, "--draft", "--target", commit,
     "--title", `Freehand ${version}`, "--notes",
     notes.join("\n\n"),
@@ -137,7 +137,9 @@ if (require.main === module) {
   Promise.resolve().then(() => {
     if (!["true", "false"].includes(signed)) throw new Error("Specify whether macOS builds are signed");
     if (command === "merge") return merge(input, output, options);
-    if (command === "publish") return publish(output, options);
+    if (command === "publish") {
+      return publish(output, { ...options, enabled: process.env.OTTO_DESKTOP_RELEASES === "enabled" });
+    }
     throw new Error("Expected merge or publish");
   }).catch((error) => { console.error(error.message); process.exitCode = 1; });
 }

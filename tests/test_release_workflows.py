@@ -25,7 +25,7 @@ def job(source, name):
     return match.group(1)
 
 
-@pytest.mark.parametrize("workflow,publisher", [("release.yml", "pypi"), ("desktop-release.yml", "package")])
+@pytest.mark.parametrize("workflow,publisher", [("release.yml", "package"), ("desktop-release.yml", "package")])
 def test_publishers_require_the_shared_checks_on_the_release_ref(workflow, publisher):
     source = (WORKFLOWS / workflow).read_text()
     checks = job(source, "checks")
@@ -103,7 +103,9 @@ def test_workflows_declare_least_privilege_permissions_and_pin_third_party_actio
                 assert sha_ref.search(stripped), (path.name, stripped)
     desktop_release = (WORKFLOWS / "desktop-release.yml").read_text()
     assert "APPLE_API_KEY_PATH" not in desktop_release
-    assert re.search(r"(?ms)allow_unsigned:.*?default:\s*false\b", desktop_release)
+    assert re.search(r"(?ms)allow_unsigned:.*?default:\s*true\b", desktop_release)
+    assert 'test -n "$OTTO_MAC_IDENTITY"' in desktop_release
+    assert '--config.mac.identity="$OTTO_MAC_IDENTITY" --config.mac.notarize=true' in desktop_release
     assert "if: runner.os == 'macOS' && !inputs.allow_unsigned" in desktop_release
 
 
@@ -200,10 +202,10 @@ def test_desktop_checks_use_persisted_channel_and_rosetta_architecture():
 def test_linux_desktop_release_builds_and_collects_rpm_alongside_existing_formats():
     package = json.loads((ROOT / "desktop" / "package.json").read_text())
     assert package["build"]["linux"]["target"] == ["AppImage", "deb", "rpm"]
-    assert package["homepage"] == "https://github.com/microsoft/FreeHand"
+    assert package["homepage"] == "https://github.com/agent-frontier/otto"
     assert package["build"]["linux"]["maintainer"] == "Microsoft Corporation"
     assert package["build"]["publish"] == [{
-        "provider": "github", "owner": "microsoft", "repo": "FreeHand", "releaseType": "draft", "channel": "latest",
+        "provider": "github", "owner": "agent-frontier", "repo": "otto", "releaseType": "draft", "channel": "latest",
     }]
 
     source = (WORKFLOWS / "desktop-release.yml").read_text()
@@ -222,4 +224,4 @@ def test_linux_desktop_release_builds_and_collects_rpm_alongside_existing_format
     # Builders retain every configured format; only the joined job can publish.
     assert "--publish always" not in source
     assert "release-updates.js publish" in job(source, "publish")
-    assert "npx electron-builder --publish never $extra" in packaging
+    assert 'npx electron-builder --publish never "${extra[@]}"' in packaging

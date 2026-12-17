@@ -127,12 +127,25 @@ def test_update_uses_the_installer(tmp_path):
     pkg = tmp_path / "lib" / "python3.12" / "site-packages" / "freehand" / "__init__.py"
     pkg.parent.mkdir(parents=True)
     pip = [sys.executable, "-m", "pip", "install", "--upgrade", "--force-reinstall"]
-    assert cli.update_command(tmp_path, pkg) == pip + ["git+https://github.com/microsoft/FreeHand"]
-    (tmp_path / "pipx_metadata.json").write_text("{}")
-    assert cli.update_command(tmp_path, pkg) == ["pipx", "upgrade", "freehand-ai"]
+    source = "git+https://github.com/agent-frontier/otto"
+    assert cli.update_command(tmp_path, pkg) == pip + [source]
+    (tmp_path / "pipx_metadata.json").write_text(json.dumps({"main_package": {"package_or_url": source}}))
+    assert cli.update_command(tmp_path, pkg) == ["pipx", "upgrade", tmp_path.name]
     (tmp_path / "uv-receipt.toml").write_text("")
-    assert cli.update_command(tmp_path, pkg) == ["uv", "tool", "upgrade", "freehand-ai"]
+    assert cli.update_command(tmp_path, pkg) == ["uv", "tool", "install", "--upgrade", source]
     assert cli.update_command(tmp_path, Path(freehand.__file__)) is None     # this source checkout
+
+
+def test_pipx_update_targets_only_the_verified_environment(tmp_path):
+    prefix = tmp_path / "agent-frontier-otto-dev"
+    prefix.mkdir()
+    package = prefix / "site-packages" / "__init__.py"
+    metadata = prefix / "pipx_metadata.json"
+    metadata.write_text(json.dumps({"main_package": {"package_or_url": "otto"}}))
+    with pytest.raises(ValueError, match="not from this fork"):
+        cli.update_command(prefix, package)
+    metadata.write_text(json.dumps({"main_package": {"package_or_url": cli.SOURCE, "suffix": "-dev"}}))
+    assert cli.update_command(prefix, package) == ["pipx", "upgrade", "agent-frontier-otto-dev"]
 
 
 def test_install_sh_says_how_to_reach_freehand_when_its_directory_is_not_on_path(tmp_path):
@@ -170,7 +183,9 @@ def test_install_sh_builds_from_the_github_source_unless_told_otherwise(tmp_path
     run = lambda **extra: subprocess.run(["/bin/sh", str(script)], capture_output=True, text=True, check=True,
                                          env={**env, "PATH": f"{fake}:/usr/bin:/bin", **extra})
     run()
-    assert "tool install --upgrade --python 3.12 git+https://github.com/microsoft/FreeHand" in log.read_text()
+    assert "tool install --upgrade --python 3.12 git+https://github.com/agent-frontier/otto" in log.read_text()
     log.unlink()
+    (tmp_path / "checkout").mkdir()
+    (tmp_path / "checkout" / "pyproject.toml").touch()
     run(FREEHAND_INSTALL_SPEC=str(tmp_path / "checkout"))
     assert f"tool install --upgrade --python 3.12 {tmp_path / 'checkout'}" in log.read_text()

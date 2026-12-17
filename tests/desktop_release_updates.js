@@ -11,7 +11,7 @@ const { MacUpdater } = desktopRequire("electron-updater/out/MacUpdater");
 const { parseUpdateInfo, resolveFiles, findFile } = desktopRequire("electron-updater/out/providers/Provider");
 const { merge, publish, settings } = require("../desktop/scripts/release-updates");
 const version = "0.2.0";
-const options = { version, channel: "preview", macSigned: false, commit: "a".repeat(40) };
+const options = { version, channel: "preview", macSigned: false, commit: "a".repeat(40), enabled: true };
 function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "freehand-updates-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -39,7 +39,7 @@ function fixture(t) {
 test("merged manifests select the correct Mac zip and Linux package in the real updater", async (t) => {
   const f = fixture(t);
   await merge(f.input, f.output, options);
-  const base = new URL("https://github.com/microsoft/FreeHand/releases/download/v0.2.0/");
+  const base = new URL("https://github.com/agent-frontier/otto/releases/download/v0.2.0/");
   const info = parseUpdateInfo(fs.readFileSync(path.join(f.output, "latest-mac.yml"), "utf8"));
   assert.equal(info.freehandMacSigned, false);
   assert.equal(info.freehandUpdateChannel, "preview");
@@ -112,11 +112,19 @@ function github(releases = [], ref = null, annotated = null) {
   } };
 }
 
+test("disabled publishing never contacts GitHub", () => {
+  const gh = github();
+  assert.throws(() => publish(".", { ...options, enabled: false }, gh.run), /disabled/);
+  assert.throws(() => publish(".", {}, gh.run), /disabled/);
+  assert.deepEqual(gh.calls, []);
+});
+
 test("publishing creates exactly one preview draft for the selected commit", async (t) => {
   const f = fixture(t); await merge(f.input, f.output, options);
   const gh = github();
   publish(f.output, options, gh.run);
   const args = gh.calls.at(-1);
+  assert.equal(args[args.indexOf("--repo") + 1], "agent-frontier/otto");
   assert.ok(args.includes("--draft")); assert.ok(args.includes("--prerelease"));
   assert.ok(args.includes(options.commit)); assert.ok(!args.includes("--clobber"));
   assert.equal(args.filter((arg) => arg.endsWith("latest-mac.yml")).length, 1);

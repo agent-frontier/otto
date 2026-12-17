@@ -14,7 +14,7 @@ on:
       allow_unsigned:
         description: Build ad-hoc signed macOS preview installers without Apple signing/notarization
         type: boolean
-        default: false
+        default: true
 permissions:
   contents: read
 concurrency:
@@ -72,11 +72,13 @@ jobs:
       - name: Require macOS signing credentials
         if: runner.os == 'macOS' && !inputs.allow_unsigned
         env:
+          OTTO_MAC_IDENTITY: ${{ vars.OTTO_MAC_IDENTITY }}
           CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
           APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
         run: |
+          test -n "$OTTO_MAC_IDENTITY" || { echo 'Configure the Otto signing identity first'; exit 1; }
           test -n "$CSC_LINK" && test -n "$CSC_KEY_PASSWORD" || { echo 'Missing signing certificate'; exit 1; }
           test -n "$APPLE_API_KEY_ID" && test -n "$APPLE_API_ISSUER" || {
             echo 'Missing notarization credentials'; exit 1;
@@ -94,23 +96,24 @@ jobs:
         working-directory: desktop
         # Signing material reaches only the macOS build step, never the dependency installs or the tests above.
         env:
-          CSC_LINK: ${{ runner.os == 'macOS' && secrets.MAC_CSC_LINK || '' }}
-          CSC_KEY_PASSWORD: ${{ runner.os == 'macOS' && secrets.MAC_CSC_KEY_PASSWORD || '' }}
-          APPLE_API_KEY_ID: ${{ runner.os == 'macOS' && secrets.APPLE_API_KEY_ID || '' }}
-          APPLE_API_ISSUER: ${{ runner.os == 'macOS' && secrets.APPLE_API_ISSUER || '' }}
+          OTTO_MAC_IDENTITY: ${{ vars.OTTO_MAC_IDENTITY }}
+          CSC_LINK: ${{ !inputs.allow_unsigned && runner.os == 'macOS' && secrets.MAC_CSC_LINK || '' }}
+          CSC_KEY_PASSWORD: ${{ !inputs.allow_unsigned && runner.os == 'macOS' && secrets.MAC_CSC_KEY_PASSWORD || '' }}
+          APPLE_API_KEY_ID: ${{ !inputs.allow_unsigned && runner.os == 'macOS' && secrets.APPLE_API_KEY_ID || '' }}
+          APPLE_API_ISSUER: ${{ !inputs.allow_unsigned && runner.os == 'macOS' && secrets.APPLE_API_ISSUER || '' }}
         run: |
           npm run bundle:cli
-          extra=""
+          extra=()
           if [ '${{ inputs.allow_unsigned }}' = 'true' ]; then
             unset CSC_LINK CSC_KEY_PASSWORD APPLE_API_KEY_ID APPLE_API_ISSUER
             if [ '${{ runner.os }}' = 'macOS' ]; then
-              extra="--config.mac.identity=- --config.mac.notarize=false --config.mac.hardenedRuntime=false"
+              extra=(--config.mac.identity=- --config.mac.notarize=false --config.mac.hardenedRuntime=false)
             fi
           fi
           if [ '${{ runner.os }}' = 'macOS' ] && [ "$MAC_SIGNED" = 'true' ]; then
-            extra="--config.forceCodeSigning=true"
+            extra=(--config.forceCodeSigning=true --config.mac.identity="$OTTO_MAC_IDENTITY" --config.mac.notarize=true)
           fi
-          npx electron-builder --publish never $extra \
+          npx electron-builder --publish never "${extra[@]}" \
             --config.extraMetadata.freehandUpdateChannel="$RELEASE_CHANNEL" \
             --config.extraMetadata.freehandMacSigned="$MAC_SIGNED"
       - name: Verify signed macOS application
@@ -136,7 +139,7 @@ jobs:
 
   publish:
     needs: [checks, package]
-    if: inputs.publish
+    if: inputs.publish && github.repository == 'agent-frontier/otto' && vars.OTTO_DESKTOP_RELEASES == 'enabled'
     timeout-minutes: 15
     runs-on: ubuntu-24.04
     permissions:
@@ -168,6 +171,7 @@ jobs:
         working-directory: desktop
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OTTO_DESKTOP_RELEASES: ${{ vars.OTTO_DESKTOP_RELEASES }}
           RELEASE_COMMIT: ${{ github.sha }}
         run: |
           node scripts/release-updates.js publish - "$RUNNER_TEMP/desktop-release" \
