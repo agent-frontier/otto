@@ -107,7 +107,7 @@ def test_the_spectrum_is_for_the_mark_and_the_context_bar_is_one_calm_colour():
 def test_the_welcome_shows_the_bus_and_falls_back_to_words(tmp_path, monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "sk-in-the-environment")
     app = ui.Interactive(session.create(tmp_path, interactive=True), tmp_path, pt_output=DummyOutput())
-    for width in (41, 80):
+    for width in (52, 80):
         buf = io.StringIO()
         app.print_banner(Console(file=buf, force_terminal=False, width=width))
         lines = buf.getvalue().splitlines()
@@ -115,19 +115,27 @@ def test_the_welcome_shows_the_bus_and_falls_back_to_words(tmp_path, monkeypatch
         assert all(mark in line for mark, line in zip(brand.MARK, lines))
         assert "Otto  v" in lines[1] and lines[2].endswith("A goal, not a script.")
         assert "gpt-6.1-sol" in lines[4] and "sandbox" not in lines[4] and lines[5].strip()
-        assert lines[1].count("[]") == 3  # Windows and wheels stay recognizable without color.
-        assert sum(line.count("(o)") for line in lines) == 2
+        # Three windows, the last under the windshield, and two wheels stay recognizable without color.
+        assert lines[3].count("|___|") == 2 and "|____\\" in lines[3]
+        assert sum(line.count("/ o \\") for line in lines) == 2 and sum(line.count("\\___/") for line in lines) == 2
 
     quiet = brand.slogan(DARK)                                                   # grey and slanted: no rainbow text
     assert not quiet.spans and quiet.style.italic and quiet.style.color.triplet.hex == DARK["dim"].lower()
+
+    def ink(row, i):
+        return ([s.style for s in row.spans if s.start <= i < s.end] or [row.style])[-1].color.triplet.hex
     for palette in (LIGHT, DARK):
         mark = brand.mark(palette)
         assert all(row.plain.isascii() and get_cwidth(row.plain) == brand.WIDTH for row in mark)
         assert mark[0].style.color.triplet.hex == palette["s1"].lower()
+        # As in the logo: dark glass, wheels and headlamp, an orange skirt, and amber hubs on the amber body.
+        glass, skirt, body = palette["text"].lower(), palette["s2"].lower(), palette["s1"].lower()
+        assert ink(mark[2], 3) == ink(mark[4], 23) == ink(mark[6], 4) == glass and ink(mark[5], 1) == skirt
+        assert ink(mark[5], 6) == ink(mark[2], 23) == ink(mark[0], 2) == body
 
     words = "\n".join(t.plain for t in brand.banner(DARK, "1.0", [Text("about")], drawn=False))
     samples = [words]
-    for width in (30, 39, 40):
+    for width in (30, 40, 51):
         narrow = io.StringIO()
         app.print_banner(Console(file=narrow, force_terminal=False, width=width))
         samples.append(narrow.getvalue())

@@ -96,6 +96,22 @@ uv run pytest -q tests/test_web_composer.py tests/test_web_attachments.py tests/
 - **Review:** Direct review under host small-diff rules; independent delegated reviews are not available here.
 - **Status:** done
 
+### B2B - Draw the logo's bus in the terminal
+- **Objective:** I3. Replace the hut-shaped terminal mark with a recognizable side view of the logo's bus.
+- **Files/areas:** src/otto/brand.py, tests/test_terminal.py
+- **Validation:** `uv run --no-sync pytest -q tests/test_terminal.py`
+- **Lint:** `uv run --no-sync pyflakes src tests .github/scripts`
+- **Checks:** tests/test_tui_fixes.py and tests/test_terminal_theme.py, which draw the taller welcome.
+- **Acceptance:** ASCII-only and recognizable without color: a sloped windshield, three framed windows and two
+  wheels set halfway into the body. With color, follow the logo's roles in the existing palette: amber body,
+  orange skirt, amber hubs and text-colored glass, wheels and headlamp. Keep the session details and text fallback.
+- **Rugged review:** RUGGED (2026-12-17 UTC, Quick inline). Candidates were rendered beside the SVG in both themes
+  and checked in a real pseudo-terminal. The 26-column mark draws from 52 columns; narrower terminals keep the
+  plain welcome.
+- **Evidence:** 29 terminal and 85 TUI tests and repository pyflakes pass.
+- **Review:** Direct review under host small-diff rules.
+- **Status:** done
+
 ### C1D - Explain local Copilot policy blocks
 - **Objective:** Distinguish Otto's local policy refusal from a remote HTTP rejection and give safe recovery steps.
 - **Files/areas:** src/otto/copilot_bridge.py, src/otto/runtime/copilot.py, src/otto/runtime/providers.py,

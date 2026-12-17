@@ -111,3 +111,9 @@ showed exactly that: a server layer with an overridable `model`, empty `permissi
 bypass restriction. Otto now accepts only that case. Permission rules, intersected allow lists, prompt defaults in
 the evaluation context and every other key still block. The runtime's `compose` preview supplied the fixture shapes.
 The patched checkout then completed a live Copilot turn and a bash tool round trip.
+
+**B2B review verdict: RUGGED.** B2A's compact mark read as a hut: its windows were bracket pairs and its wheels
+floated below the body. The new mark follows the SVG: a sloped windshield, three framed windows, a headlamp and
+wheels set halfway into the body. Each cell takes its logo role from the existing palette. Candidates were compared
+beside the SVG in both themes, then checked in a real pseudo-terminal. Without color the shape still reads as a bus.
+The wider mark raises the drawing threshold from 41 to 52 columns; narrower terminals keep the text welcome.

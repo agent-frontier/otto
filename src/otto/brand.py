@@ -1,22 +1,45 @@
 """Otto's bus and a plain-text welcome for narrow terminals."""
 from __future__ import annotations
 
+from itertools import groupby
+
 from rich.style import Style
 from rich.text import Text
 
-MARK = ["  .----------.",
-        " / [] [] [] | \\",
-        "|           | |",
-        "|___________|_|",
-        "  (o)     (o)"]
+# The logo's side view: a sloped windshield, three windows, a headlamp and two wheels set halfway into the body.
+MARK = ["  ____________________",
+        " /  ___   ___   ___   \\",
+        "|  |   | |   | |   \\   \\",
+        "|  |___| |___| |____\\   \\",
+        "|                      []|",
+        "|___/ o \\________/ o \\___|",
+        "    \\___/        \\___/"]
+# The colour of each cell, as in the logo: an amber body (blank), an orange skirt (s) and dark glass, wheels and
+# headlamp (g) in the text colour. The hubs stay amber.
+INK = ["",
+       "    ggg   ggg   ggg",
+       "   ggggg ggggg ggggg",
+       "   ggggg ggggg gggggg",
+       "                       gg",
+       " sssg   gssssssssg   gsss",
+       "    ggggg        ggggg"]
 WIDTH = max(len(row) for row in MARK)
 NAME = "Otto"
 SLOGAN = "A goal, not a script."
 
 
 def mark(p: dict[str, str]) -> list[Text]:
-    paint = ("s1", "s1", "s1", "s2", "text")
-    return [Text(line.ljust(WIDTH), style=Style(color=p[ink], bold=True)) for line, ink in zip(MARK, paint)]
+    paint = {"s": p["s2"], "g": p["text"]}
+    rows = []
+    for line, inks in zip(MARK, INK):
+        row, start = Text(line.ljust(WIDTH), style=Style(color=p["s1"], bold=True)), 0
+        for ink, run in groupby(inks):
+            end = start + len(list(run))
+            if ink in paint:
+                row.stylize(Style(color=paint[ink]), start, end)
+            start = end
+        rows.append(row)
+    return rows
 
 
 def slogan(p: dict[str, str]) -> Text:
