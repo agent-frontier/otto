@@ -29,7 +29,7 @@ def generate():
             target.write_bytes(logo.encode())
 
     tile = svg(128, 128, '  <rect width="128" height="128" rx="28" fill="#fff3d6"/>\n'
-               '  <g transform="translate(4 27)">\n' + MARK + '  </g>\n')
+               '  <g transform="translate(4 26)">\n' + MARK + '  </g>\n')
     (WEB / "favicon.svg").write_bytes(tile.encode())
 
 

@@ -142,9 +142,10 @@ def test_bus_logo_keeps_distinct_windows_and_wheels_on_the_favicon_tile(page, si
         }
         return (row.match(/#+/g) || []).length;
       }
-      return {amber, windows: inkRuns(.4), wheels: inkRuns(.72)};
+      return {amber, windows: inkRuns(.4), wheels: inkRuns(.66)};
     })(%d)""" % size)
-    assert result == {"amber": True, "windows": 3, "wheels": 2}
+    # The long bus keeps its row of windows apart and both wheels distinct, even at 16 px.
+    assert result["amber"] and result["windows"] >= 4 and result["wheels"] == 2, result
 
 
 def test_a_steer_receipt_does_not_remove_an_earlier_queued_followup(page):

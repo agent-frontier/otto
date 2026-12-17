@@ -1,20 +1,28 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 302 80" role="img" aria-label="Otto">
   <title>Otto</title>
   <g class="mark">
+    <path fill="#fff3d6" stroke="#fff3d6" stroke-width="10" stroke-linejoin="round"
+          d="M5 51V22Q5 15 12 15H84Q90 15 91 21L95 34Q106 34 111 38Q114 41 114 45V51Q114 55 110 55H9Q5 55 5 51Z
+             M110 50H116.5Q118 50 118 51.5V53.5Q118 55 116.5 55H110Z M8 50H3.5Q2 50 2 51.5V53.5Q2 55 3.5 55H8Z"/>
     <path fill="#ffb52d" stroke="#142636" stroke-width="5" stroke-linejoin="round"
-          d="M5 48V20Q5 8 17 8H82Q88 8 89 15L91 32H107Q114 32 115 39V49Q115 56 108 56H12Q5 56 5 49Z"/>
-    <path fill="#142636" d="M11 18Q11 15 14 15H28Q31 15 31 18V27Q31 30 28 30H14Q11 30 11 27Z
-      M39 18Q39 15 42 15H56Q59 15 59 18V27Q59 30 56 30H42Q39 30 39 27Z
-      M67 18Q67 15 70 15H87L89 30H70Q67 30 67 27Z"/>
-    <path fill="#ef762e" d="M7.5 35H68L60 42H112.5V47H44L52 40H7.5Z"/>
-    <path fill="#fff3d6" d="M112 36H109.5a2.5 2.5 0 0 0 0 5H112Z"/>
+          d="M5 51V22Q5 15 12 15H84Q90 15 91 21L95 34Q106 34 111 38Q114 41 114 45V51Q114 55 110 55H9Q5 55 5 51Z"/>
+    <path fill="#142636" d="M11 23Q11 21 13 21H22Q24 21 24 23V31Q24 33 22 33H13Q11 33 11 31Z
+      M29 23Q29 21 31 21H40Q42 21 42 23V31Q42 33 40 33H31Q29 33 29 31Z
+      M47 23Q47 21 49 21H58Q60 21 60 23V31Q60 33 58 33H49Q47 33 47 31Z
+      M65 23Q65 21 67 21H76Q78 21 78 23V31Q78 33 76 33H67Q65 33 65 31Z
+      M83 21H87.5L90.5 33H83Z
+      M8 37.2H94V38.8H8Z
+      M110 50H116.5Q118 50 118 51.5V53.5Q118 55 116.5 55H110Z M8 50H3.5Q2 50 2 51.5V53.5Q2 55 3.5 55H8Z"/>
+    <path fill="#ef762e" d="M14 40.5L46 39.5L43 43.5L66 42.5L63 46.4L86 46L58 49.6L61 46.7L38 48L41 44.2L14 45Z"/>
+    <path fill="#e0393e" stroke="#142636" stroke-width="1" d="M80.5 36.5h3l2 2v3l-2 2h-3l-2-2v-3Z"/>
+    <path fill="#fff3d6" d="M114 40H111.5a2 2 0 0 0 0 4H114Z"/>
     <g fill="#142636" stroke="#fff3d6" stroke-width="3">
-      <circle cx="28" cy="57" r="13"/>
-      <circle cx="97" cy="57" r="13"/>
+      <circle cx="29" cy="56" r="9"/>
+      <circle cx="96" cy="56" r="9"/>
     </g>
     <g fill="#fff3d6">
-      <circle cx="28" cy="57" r="4"/>
-      <circle cx="97" cy="57" r="4"/>
+      <circle cx="29" cy="56" r="3.5"/>
+      <circle cx="96" cy="56" r="3.5"/>
     </g>
   </g>
   <g class="word">
