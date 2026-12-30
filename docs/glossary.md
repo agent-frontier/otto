@@ -61,7 +61,7 @@ on the host. Which files, services and network destinations the container can re
 - **[Wiggum loop](wiggum.md):** a new attempt starts with the goal and earlier evidence, not the full chat.
   A **lane** is one slot for running an attempt. A **worker** does the task. A **supervisor** manages the slots.
 - **[WGM](https://github.com/agent-frontier/wgm):** a workflow for turning a rough goal into work you can check.
-  `/wgm` is the planned Otto entry point, not a built-in command today.
+  It is a [skill you can install](wiggum.md#use-wgm-today). The built-in loop is still planned.
 - **[Beads](https://github.com/gastownhall/beads)** tracks tasks and their dependencies. A **bead** is one
   task and `bd` is the command for working with it. [Dolt](https://www.dolthub.com/docs/) is the database
   that records the tracker’s history, not your source files.

@@ -168,6 +168,28 @@ def test_make_update_installs_the_checkout_only_after_a_successful_pull(tmp_path
     assert calls.read_text().splitlines() == ["pull --ff-only"]
 
 
+def test_make_wgm_installs_the_pinned_release_for_otto_only(tmp_path):
+    import shutil
+    import subprocess
+    if not shutil.which("make"):
+        pytest.skip("Make is optional")
+    shutil.copy(Path(__file__).resolve().parents[1] / "Makefile", tmp_path)
+    curl = tmp_path / "curl"                       # curl -fsSL -o FILE URL
+    curl.write_text('#!/bin/sh\necho "$4" >> calls\n[ -z "$OFFLINE" ] || exit 22\n'
+                    "echo 'echo \"$@\" >> calls' > \"$3\"\n")
+    curl.chmod(0o755)
+    env = {**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}"}
+    make = ["make", "wgm", "WGM=v9", f"OTTO_HOME={tmp_path}/o"]
+    url = "https://raw.githubusercontent.com/agent-frontier/wgm/v9/scripts/install.sh"
+    subprocess.run(make, cwd=tmp_path, env=env, check=True)
+    calls = tmp_path / "calls"
+    assert calls.read_text().splitlines() == [url, f"--ref v9 --dir {tmp_path}/o/skills"]
+
+    calls.unlink()
+    assert subprocess.run(make, cwd=tmp_path, env={**env, "OFFLINE": "1"}).returncode != 0
+    assert calls.read_text().splitlines() == [url]
+
+
 def test_pipx_update_targets_only_the_verified_environment(tmp_path):
     prefix = tmp_path / "agent-frontier-otto-dev"
     prefix.mkdir()
