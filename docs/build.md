@@ -21,6 +21,7 @@ installed [Copilot adapter](copilot.md).
 |---|---|
 | `make install` | Install `otto` outside `.venv`, including [Copilot](copilot.md) on Python 3.11+. |
 | `make update` | Fast-forward the current branch from its upstream. Run `make install` only if the pull succeeds. |
+| `make wgm` | Install the pinned [WGM skill](wiggum.md#use-wgm-today). Set `WGM=main` for the newest. |
 | `make lint` | Check Python and JavaScript syntax. |
 | `make runtime-check` | Verify the dependency-free runtime on Python 3.9. |
 | `make test PYTEST_ARGS=tests/test_runtime.py` | Run one test file on a single shard. |

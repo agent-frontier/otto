@@ -45,7 +45,7 @@ Paste this into the current Otto app for a first pass:
 > Use only a loopback fake, never a real model endpoint. Do not open .wgm/scenarios, change the prompt or
 > weaken tests. Run the task's gate, record the evidence or blocker and stop for review. Do not push.
 
-That is a normal prompt for the existing app. It does **not** require a built-in `/wgm` command.
+That is a normal prompt for the existing app. It does **not** require `/wgm`.
 
 ## Direction
 

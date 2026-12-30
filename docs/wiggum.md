@@ -1,7 +1,12 @@
 # Wiggum loops
 
-**Under design.** `/wgm` is not a built-in Otto command today. To work with the current app,
-[start a session](start.md) and [review its changes](workbench.md).
+**The built-in loop is under design.** The [WGM](https://github.com/agent-frontier/wgm) skill works in Otto today.
+
+## Use WGM today
+
+In an Otto checkout, run `make wgm`. It installs WGM and its companion skills into `~/.otto/skills/`. Start a new
+session, then type `/wgm` and your goal. A skill is a set of instructions the model reads, not a feature of Otto:
+it runs in your session with your permissions, without the workers and containers described below.
 
 A Wiggum loop is Otto's take on [Geoffrey Huntley's Ralph pattern](https://ghuntley.com/ralph/):
 try one task in a fresh conversation, check the result and pass useful evidence to the next attempt.
@@ -15,7 +20,7 @@ for that decision. A model saying “done” isn't proof.
 
 ## What happens in a run?
 
-1. **Plan.** Inspired by [WGM](https://github.com/agent-frontier/wgm), the planned `/wgm` command would turn
+1. **Plan.** Inspired by [WGM](https://github.com/agent-frontier/wgm), the planned built-in loop would turn
    your goal into tasks and checks. You would start execution separately.
 2. **Claim.** A worker is an agent doing one task. Claiming it prevents another worker from taking the same
    task. A **lane** is one slot for running a worker. We propose two active lanes and up to three attempts per
