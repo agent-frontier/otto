@@ -5,6 +5,7 @@ import argparse
 import contextlib
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -20,6 +21,8 @@ from otto.runtime import auth, providers
 
 PROMPT = Path(__file__).resolve().parent / "prompt.md"
 SOURCE = "git+https://github.com/agent-frontier/otto"
+PACKAGE = "agent-frontier-otto"
+EFFORT_CHOICES = ["none", "low", "medium", "high", "xhigh", "max"]
 CHECK_MODEL = "gpt-6.1-sol"          # live checks use this model by default, not the benchmark model (gpt-6-astra)
 # `otto login <service>` saves an API key under the variable the provider reads it from.
 KEY_SERVICES = {
@@ -711,7 +714,10 @@ def run_interactive(cwd: Path, args: argparse.Namespace, overrides: dict[str, An
         for key, value in overrides.items():         # model and effort apply to it, without becoming defaults
             if key not in bound:
                 app.agent.cfg[key] = value
-    return app.run()
+    rc = app.run()
+    if app.restart:                                  # /update: the terminal is the shell's again, so hand it over
+        restart(app)
+    return rc
 
 
 def cmd_sessions(args: argparse.Namespace) -> int:
@@ -1198,7 +1204,12 @@ def update_command(prefix: Path, package_file: Path) -> list[str] | None:
     if "site-packages" not in package_file.resolve().parts:
         return None
     if (prefix / "uv-receipt.toml").exists():
-        return ["uv", "tool", "install", "--upgrade", SOURCE]
+        tool, wanted = _uv_receipt(prefix)
+        extras = f"[{','.join(wanted['extras'])}]" if wanted.get("extras") else ""   # [copilot] must survive an update
+        if wanted.get("directory"):                  # `make install` from a clone: stay on that clone
+            python = ["--python", str(tool["python"])] if tool.get("python") else []
+            return ["uv", "tool", "install", *python, "--reinstall-package", PACKAGE, wanted["directory"] + extras]
+        return ["uv", "tool", "install", "--upgrade", f"{PACKAGE}{extras} @ {SOURCE}" if extras else SOURCE]
     receipt = prefix / "pipx_metadata.json"
     if receipt.exists():
         data = json.loads(receipt.read_text(encoding="utf-8"))
@@ -1210,22 +1221,77 @@ def update_command(prefix: Path, package_file: Path) -> list[str] | None:
     return [sys.executable, "-m", "pip", "install", "--upgrade", "--force-reinstall", SOURCE]
 
 
+def _uv_receipt(prefix: Path) -> tuple[dict[str, Any], dict[str, Any]]:
+    """What uv recorded about this installation: the tool's table, and the requirement Otto came from."""
+    import tomllib
+    tool = tomllib.loads((prefix / "uv-receipt.toml").read_text(encoding="utf-8")).get("tool") or {}
+    return tool, next((r for r in tool.get("requirements") or [] if r.get("name") == PACKAGE), {})
+
+
+def update_steps(prefix: Path, package_file: Path) -> list[list[str]]:
+    """The commands that update this installation, in order. Raises ValueError, in words for the person, when there
+    is nothing Otto can run."""
+    if getattr(sys, "frozen", False):
+        raise ValueError("This Otto is part of the desktop app; it is updated with the app.")
+    cmd = update_command(prefix, package_file)
+    if cmd is None:
+        raise ValueError(f"Otto {__version__} runs from a source checkout at {package_file.resolve().parents[2]}; "
+                         "update it with git pull.")
+    steps = [cmd]
+    if cmd[0] == "uv":
+        clone = _uv_receipt(prefix)[1].get("directory")
+        if clone and not Path(clone).is_dir():
+            raise ValueError(f"Otto was installed from {clone}, which is gone. Install it again from its source.")
+        if clone and (Path(clone) / ".git").exists():
+            steps.insert(0, ["git", "-C", clone, "pull", "--ff-only"])
+    for step in steps:
+        if not shutil.which(step[0]):
+            raise ValueError(f"Updating needs {step[0]}, which is not on PATH. Run: {shlex.join(step)}")
+    return steps
+
+
+def installed_build() -> tuple[str, str]:
+    """The version on disk and a fingerprint of its files. Most commits do not change the version, so it alone
+    cannot tell whether an update brought anything."""
+    import hashlib
+    import importlib
+    from importlib import metadata
+    importlib.invalidate_caches()                    # asked again right after the installer replaced the files
+    try:
+        dist = metadata.distribution(PACKAGE)
+    except metadata.PackageNotFoundError:
+        return __version__, ""
+    files = sorted(line for line in (dist.read_text("RECORD") or "").splitlines()
+                   if line.startswith("otto/") and "__pycache__" not in line)
+    return dist.version, hashlib.sha256("\n".join(files).encode()).hexdigest()
+
+
 def cmd_update(args: argparse.Namespace) -> int:
     import otto
     try:
-        cmd = update_command(Path(sys.prefix), Path(otto.__file__))
+        steps = update_steps(Path(sys.prefix), Path(otto.__file__))
     except (ValueError, OSError) as exc:
-        print(f"Cannot verify the installation: {exc}", file=sys.stderr)
+        print(exc, file=sys.stderr)
         return 1
-    if cmd is None:
-        print(f"Otto {__version__} runs from a source checkout at {Path(otto.__file__).resolve().parents[2]}; "
-              "update it with git pull.")
-        return 0
-    if not shutil.which(cmd[0]) and not Path(cmd[0]).is_absolute():
-        print(f"Otto was installed with {cmd[0]}, which is not on PATH. Run: {' '.join(cmd)}", file=sys.stderr)
-        return 1
-    print(f"Otto {__version__}: {' '.join(cmd)}")
-    return subprocess.call(cmd)
+    for step in steps:
+        print(f"Otto {__version__}: {shlex.join(step)}", flush=True)
+        rc = subprocess.call(step)
+        if rc:
+            return rc
+    return 0
+
+
+def restart(app: Any) -> None:
+    """Become the Otto now on disk, in the same terminal and process, and go on in the same session."""
+    cfg = app.agent.cfg
+    # -P: `-m` alone would put the working directory first on the path, and import a project's files as modules
+    cmd = [sys.executable, "-P", "-m", "otto", "--resume", app.dir.name, "--model", str(cfg["model"])]
+    if cfg.get("reasoning_effort") in EFFORT_CHOICES:
+        cmd += ["--effort", cfg["reasoning_effort"]]
+    os.chdir(app.cwd)
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os.execv(cmd[0], cmd)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1254,7 +1320,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--fork", "--fork-session", dest="fork", action="store_true",
                         help="with --resume or -c: go on in a copy of the session, leaving it as it was")
     parser.add_argument("--model", dest="session_model", help="model for this session")
-    parser.add_argument("--effort", dest="session_effort", choices=["none", "low", "medium", "high", "xhigh", "max"],
+    parser.add_argument("--effort", dest="session_effort", choices=EFFORT_CHOICES,
                         help="reasoning effort for this session, among those the model takes (none: thinking off)")
     parser.add_argument("--provider", choices=list(providers.PROVIDERS),
                         help="the model API: OpenAI Responses (default; ChatGPT sign-in or OPENAI_API_KEY), Anthropic "
