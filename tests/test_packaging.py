@@ -136,6 +136,36 @@ def test_update_uses_the_installer(tmp_path):
     assert cli.update_command(tmp_path, Path(otto.__file__)) is None     # this source checkout
 
 
+def test_update_keeps_the_extras_and_the_clone_otto_was_installed_from(tmp_path, monkeypatch):
+    pkg = tmp_path / "lib" / "python3.12" / "site-packages" / "otto" / "__init__.py"
+    pkg.parent.mkdir(parents=True)
+    receipt = tmp_path / "uv-receipt.toml"
+    monkeypatch.setattr(cli.shutil, "which", lambda name: f"/bin/{name}")
+    receipt.write_text(f'[tool]\nrequirements = [{{ name = "{cli.PACKAGE}", extras = ["copilot"], git = "x" }}]\n')
+    assert cli.update_steps(tmp_path, pkg) == [
+        ["uv", "tool", "install", "--upgrade", f"{cli.PACKAGE}[copilot] @ {cli.SOURCE}"]]
+
+    clone = tmp_path / "clone"
+    receipt.write_text(f'[tool]\npython = "3.12"\nrequirements = [{{ name = "{cli.PACKAGE}", extras = ["copilot"], '
+                       f'directory = "{clone}" }}]\n')
+    with pytest.raises(ValueError, match="which is gone"):
+        cli.update_steps(tmp_path, pkg)
+    (clone / ".git").mkdir(parents=True)
+    pull, install = cli.update_steps(tmp_path, pkg)
+    assert pull == ["git", "-C", str(clone), "pull", "--ff-only"]
+    assert install == ["uv", "tool", "install", "--python", "3.12", "--reinstall-package", cli.PACKAGE,
+                       f"{clone}[copilot]"]
+
+    monkeypatch.setattr(cli.shutil, "which", lambda name: None)
+    with pytest.raises(ValueError, match="not on PATH"):
+        cli.update_steps(tmp_path, pkg)
+    with pytest.raises(ValueError, match="source checkout"):
+        cli.update_steps(tmp_path, Path(otto.__file__))
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    with pytest.raises(ValueError, match="desktop app"):
+        cli.update_steps(tmp_path, pkg)
+
+
 def test_make_update_installs_the_checkout_only_after_a_successful_pull(tmp_path, monkeypatch):
     import shutil
     import subprocess

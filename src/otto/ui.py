@@ -64,6 +64,7 @@ COMMAND_GROUPS = [
         "/resume": "switch to an earlier session (ctrl+a: every folder's; ctrl+r renames, ctrl+d deletes)",
         "/rename": "give this session a title",
         "/status": "model, credentials, context and cost of this session",
+        "/update": "install the newest Otto and go on in this session with it",
         "/quit": "leave (Ctrl-D also works)",
     }),
     ("Model", {
@@ -1310,6 +1311,7 @@ class Interactive:
                  pt_input: Any = None, pt_output: Any = None, first: str | None = None,
                  overrides: dict[str, Any] | None = None) -> None:
         self.cwd = cwd
+        self.restart = False                             # /update: run() has ended for a new Otto to take over
         # --model, --effort and the rest as given to this process: /new and /fork keep them, as the first one had
         self.overrides = dict(overrides or {})
         self.hidden_steps = 0                            # of a resumed session, not drawn (ctrl+o draws them)
@@ -1896,27 +1898,11 @@ class Interactive:
         if not command:
             return
         limit = int(self.agent.cfg.get("tool_output_max_chars") or 40000)
-        procs: list[Any] = []
-        try:
-            if self.prompt is None:                       # no screen to keep alive (a test, a pipe)
-                rc, output = inputs.run_shell(command, self.cwd, limit)
-            else:
-                # in a thread, with a line saying it runs: the screen froze, and Esc could not stop it
-                # (it has no keyboard: an editor or a password prompt waits until Esc)
-                chunks: list[bytes] = []
-                done, got = self.wait(f"Running {command.splitlines()[0][:48]}",
-                                      lambda: inputs.run_shell(command, self.cwd, limit, started=procs.append,
-                                                               output=chunks),
-                                      tail=lambda: inputs.shown_so_far(chunks))
-                if not done:
-                    if procs:
-                        inputs.stop_shell(procs[0])
-                    self.renderer.notice(f"stopped: {command.splitlines()[0][:60]}", "warn")
-                    return
-                rc, output = got
-        except KeyboardInterrupt:
-            self.renderer.notice("stopped", "warn")
+        got = self.run_watched(command, f"Running {command.splitlines()[0][:48]}", limit)
+        if got is None:
+            self.renderer.notice(f"stopped: {command.splitlines()[0][:60]}", "warn")
             return
+        rc, output = got
         self.renderer.shell(command, rc, output)
         if not share:
             return
@@ -1932,6 +1918,26 @@ class Interactive:
                 return
         later = "at its next step" if self.busy else "with your next message"
         self.renderer.info(Text(f"The model will see this output {later} (!! runs without sharing).", style="dim"))
+
+    def run_watched(self, command: str, label: str, limit: int = 40000) -> tuple[int, str] | None:
+        """Run a shell command with a line saying so: (exit code, output), or None when the person stopped it."""
+        procs: list[Any] = []
+        try:
+            if self.prompt is None:                       # no screen to keep alive (a test, a pipe)
+                return inputs.run_shell(command, self.cwd, limit)
+            # in a thread: the screen froze, and Esc could not stop it
+            # (it has no keyboard: an editor or a password prompt waits until Esc)
+            chunks: list[bytes] = []
+            done, got = self.wait(label, lambda: inputs.run_shell(command, self.cwd, limit, started=procs.append,
+                                                                  output=chunks),
+                                  tail=lambda: inputs.shown_so_far(chunks))
+            if done:
+                return got
+            if procs:
+                inputs.stop_shell(procs[0])
+        except KeyboardInterrupt:
+            pass
+        return None
 
     def trusted(self) -> bool:
         """Whether this folder's own instructions, skills and commands are used (decided when the session began)."""
@@ -2611,6 +2617,8 @@ class Interactive:
             for s in found:
                 grid.add_row(s["name"], s["description"])
             self.renderer.info(grid if found else Text("No skills: `otto skills` says where they go.", style="dim"))
+        elif cmd == "/update":
+            return self.update()
         elif cmd == "/new":
             self.open(session.create(self.cwd, interactive=True, overrides={**self.overrides, **self.permissions()}))
             self.forget_inputs()
@@ -2657,6 +2665,40 @@ class Interactive:
     def permissions(self) -> dict[str, Any]:
         """The boundary this session runs in, for a session that takes its place (/new, a new sign-in)."""
         return {k: self.agent.cfg.get(k) for k in PERMISSION_KEYS if k in self.agent.cfg}
+
+    def update(self) -> str | None:
+        """Update Otto as `otto update` does. When that changed the installation, leave so that the new one can take
+        this terminal over; otherwise the session simply goes on."""
+        import otto
+        from otto import cli
+        try:
+            steps = cli.update_steps(Path(sys.prefix), Path(otto.__file__))
+        except (ValueError, OSError) as exc:
+            self.say(str(exc), "err")
+            return None
+        before = cli.installed_build()
+        for step in steps:
+            line = shlex.join(step)
+            self.say(line, "dim")
+            # nobody can answer a question here: Git fails instead of waiting for a password unseen
+            quiet = 'export GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh -oBatchMode=yes}"; '
+            got = self.run_watched(quiet + line, f"Updating Otto · {step[0]}")
+            if got is None:
+                self.say("Update stopped; this session goes on with the Otto it has.", "warn")
+                return None
+            rc, output = got
+            if rc:
+                self.say("\n".join(output.strip().splitlines()[-12:]), "dim")
+                self.say("The update failed; this session goes on with the Otto it has.", "err")
+                return None
+        after = cli.installed_build()
+        if after == before:
+            self.say(f"Otto {before[0]} is already the newest.", "dim")
+            return None
+        self.say(f"Updated Otto {before[0]} to {after[0]}; restarting in this session." if after[0] != before[0] else
+                 f"Updated Otto {after[0]} to a newer build; restarting in this session.", "dim")
+        self.restart = True
+        return "quit"
 
     # ---- signing in and out ---------------------------------------------------------------------------------------- #
     def login(self) -> bool:

@@ -30,7 +30,7 @@ otto sessions         # list (--all), `sessions export <id> [-o page.html | --ed
 otto stats            # token use over the last 7 days, next to Codex and Claude Code from their local logs
 otto doctor           # offline environment and security self-check (no API calls)
 otto gc               # reclaim disk space under ~/.otto (--days 30, --dry-run)
-otto update           # upgrade with whichever tool installed Otto
+otto update           # upgrade with whichever tool installed Otto (a clone it was installed from is pulled first)
 ```
 
 Without a ChatGPT sign-in, the OpenAI API key is used: `OPENAI_API_KEY`, or the one saved with
@@ -117,6 +117,7 @@ sharing.
 | `/mcp` | your MCP servers; pick one to list its tools (`/mcp NAME`) |
 | `/login` | continue with ChatGPT or paste an API key (typed unseen) |
 | `/logout` | remove the ChatGPT sign-in or a saved key; asks which when there are several |
+| `/update` | update as `otto update` does and, if that brought a newer build, restart in this session |
 | `/help`, `/quit` (or `/exit`) | commands by group and the keys; leave |
 
 With `auto`, supported terminals notify Otto when their appearance changes. Other terminals are detected at
