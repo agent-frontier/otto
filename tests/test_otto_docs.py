@@ -1,5 +1,6 @@
 """The same short, offline start path should work from every language and guide."""
 from pathlib import Path
+import os
 import re
 import subprocess
 import sys
@@ -10,7 +11,7 @@ from otto import __version__
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_every_readme_uses_the_same_offline_check_before_login(tmp_path, monkeypatch):
+def test_every_readme_uses_the_same_offline_check_before_login(tmp_path):
     commands = set()
     for page in ROOT.glob("README*.md"):
         text = page.read_text(encoding="utf-8")
@@ -20,8 +21,10 @@ def test_every_readme_uses_the_same_offline_check_before_login(tmp_path, monkeyp
         assert "https://agent-frontier.github.io/otto/wiki/" in text and "docs/glossary.md" in text, page
         commands.add(block[1].splitlines()[-1])
     assert commands == {"uv run --no-sync otto --version"}
-    monkeypatch.setenv("OTTO_HOME", str(tmp_path / "unused"))
-    result = subprocess.run([sys.executable, "-m", "otto", "--version"], capture_output=True, text=True, check=True)
+    # only for the child: a watcher thread left by an earlier test would create this home in our own process
+    env = {**os.environ, "OTTO_HOME": str(tmp_path / "unused")}
+    result = subprocess.run([sys.executable, "-m", "otto", "--version"], capture_output=True, text=True, check=True,
+                            env=env)
     assert result.stdout.strip() == f"otto {__version__}"
     assert not (tmp_path / "unused").exists()
 
