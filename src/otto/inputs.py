@@ -1,6 +1,7 @@
 """What the person types: slash-command and @file completion, image paths in a message, and `!command`."""
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import select
@@ -273,8 +274,10 @@ def run_shell(command: str, cwd: Path, max_chars: int = 40000,
     try:
         assert proc.stdout is not None
         while True:
-            if ends is not None and not select.select([proc.stdout], [], [], max(0, ends - time.monotonic()))[0]:
-                raise subprocess.TimeoutExpired(command, timeout or 0)
+            if ends is not None:                  # also while there is always more to read
+                left = ends - time.monotonic()
+                if left <= 0 or not select.select([proc.stdout], [], [], left)[0]:
+                    raise subprocess.TimeoutExpired(command, timeout or 0)
             chunk = proc.stdout.read1(65536)
             if not chunk:
                 break
@@ -308,4 +311,8 @@ def stop_shell(proc: Any, grace: float = 2) -> None:
         os.killpg(proc.pid, signal.SIGKILL)
     except OSError:                               # nothing is left of it
         pass
+    except BaseException:                         # a second Ctrl-C: no more waiting, but nothing is left running
+        with contextlib.suppress(OSError):
+            os.killpg(proc.pid, signal.SIGKILL)
+        raise
     proc.wait()

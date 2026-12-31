@@ -92,7 +92,8 @@ def another_model(settings: dict[str, Any], model: str) -> dict[str, Any]:
     new = {**settings, "model": model}
     if settings.get("gateway"):
         new.update(session.gateway_route(model, settings["gateway"]))
-    new.update(settings.get("model_defaults") or {})
+    # not the effort: the defaults are from before an --effort or /effort, and model_changes() fits it to the model
+    new.update({k: v for k, v in (settings.get("model_defaults") or {}).items() if k != "reasoning_effort"})
     new.update(session.model_changes(new, model))
     return new
 
@@ -155,7 +156,7 @@ class Loop:
             since += (f"These files already had uncommitted changes before that: {', '.join(dirty)}. Do not reject the "
                       "work for those earlier changes, but what was changed in these files since is part of it. ")
             if (self.d / "before.diff").is_file():
-                since += f"{self.d / 'before.diff'} is what `git diff HEAD` said at the start. "
+                since += f"{self.d / 'before.diff'} is what `git diff HEAD` said at the start (cut short if it was very long). "
         check = (f"The command `{self.state['check']}` succeeds; look also for a check or test that was weakened to "
                  "make it.") if self.state["check"] else ""
         before = self.snapshot()
@@ -264,7 +265,7 @@ def main(cwd: Path, *, goal: str, check: str, review: bool, most: int, resume: s
             status = read_git(cwd, "status", "--porcelain", "--untracked-files=all")
             dirty = [line[3:] for line in status.splitlines() if line[3:]]
             state["dirty"] = dirty[:30] + ([f"and {len(dirty) - 30} more"] if len(dirty) > 30 else [])
-            before = read_git(cwd, "diff", "HEAD") if dirty and state["base"] else ""
+            before = read_git(cwd, "diff", "--no-ext-diff", "--no-textconv", "--no-color", "HEAD") if dirty and state["base"] else ""
         except (WorkbenchError, OSError):
             pass
         source = session.find(like) if like else None

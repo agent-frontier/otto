@@ -403,3 +403,52 @@ def test_a_loop_saved_without_the_newer_fields_is_resumed(repo):
         assert got.returncode == 0 and "done after 2 attempts" in got.stdout, got.stdout + got.stderr
     finally:
         srv.close()
+
+
+def test_another_model_keeps_the_effort_that_was_chosen(repo):
+    srv = serve(worker("echo x >> count.txt"))
+    try:
+        got = run(repo, "--check", "test $(wc -l < count.txt) = 3", "--max", "1", "--effort", "low", "a goal")
+        name = got.stdout.split("otto loop --resume ")[1].split()[0]
+        state = json.loads((loop.folder() / name / "loop.json").read_text())
+        state["settings"]["model_defaults"]["reasoning_effort"] = "high"      # as when /effort came after the start
+        (loop.folder() / name / "loop.json").write_text(json.dumps(state))
+        run(repo, "--max", "1", "--resume", name, "--model", "gpt-5-mini")
+        assert srv.requests[-1]["model"] == "gpt-5-mini"
+        assert {b["reasoning"]["effort"] for b in srv.requests} == {"low"}
+    finally:
+        srv.close()
+
+
+def test_the_diff_from_before_does_not_run_a_diff_program(repo, tmp_path):
+    git(repo, "config", "diff.external", f"touch {tmp_path}/ran; true")
+    (repo / "a.txt").write_text("my own edit\n")
+    srv = serve(reviewed(["PASS"]))
+    try:
+        assert run(repo, "--review", "a goal").returncode == 0
+        [diff] = loop.folder().glob("*/before.diff")
+        assert "+my own edit" in diff.read_text() and not (tmp_path / "ran").exists()
+    finally:
+        srv.close()
+
+
+def test_a_check_that_never_stops_writing_is_stopped_in_time(tmp_path):
+    t0 = time.time()
+    with pytest.raises(subprocess.TimeoutExpired):
+        inputs.run_shell("for i in 1 2 3 4; do yes & done; wait", tmp_path, timeout=0.5)
+    assert time.time() - t0 < 10
+
+
+def test_a_second_ctrl_c_still_kills_what_ignores_the_first(tmp_path, monkeypatch):
+    pid = tmp_path / "pid"
+    proc = subprocess.Popen(["bash", "-c", STUBBORN.format(pid=pid) + "wait"], start_new_session=True)
+    wait_until(lambda: pid.exists() and pid.read_text().strip(), what="the child")
+
+    def interrupted(_):
+        raise KeyboardInterrupt
+    with monkeypatch.context() as m:
+        m.setattr(inputs.time, "sleep", interrupted)
+        with pytest.raises(KeyboardInterrupt):
+            inputs.stop_shell(proc)
+    proc.wait(10)
+    wait_until(gone(pid), what="the end of the child")
