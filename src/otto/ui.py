@@ -2473,7 +2473,7 @@ class Interactive:
         self.renderer.info(grid)
 
     def command(self, text: str) -> str | None:
-        cmd, _, arg = text.partition(" ")
+        cmd, arg = (text.split(None, 1) + ["", ""])[:2]          # what follows may start on a new line
         arg = arg.strip()
         if cmd == "/quit":
             return "quit"
@@ -2695,13 +2695,19 @@ class Interactive:
             modified, and says the same after its contents were lost."""
             names = (read_git(root, "diff", "--name-only", "-z", "HEAD")
                      + read_git(root, "ls-files", "--others", "--exclude-standard", "-z")).split("\0")
-            files = []
-            for name in filter(None, names):
+            files, todo = [], [root / name for name in names if name]
+            while todo:
+                path = todo.pop()
+                if path.is_dir() and not path.is_symlink() and (path / ".git").exists():
+                    # a submodule or a repository inside this one: Git names only its directory
+                    inside = read_git(path, "ls-files", "--cached", "--others", "--exclude-standard", "-z")
+                    todo += [path / name for name in set(inside.split("\0")) if name]
                 try:
-                    st = (root / name).lstat()
-                    files.append((name, st.st_mode, st.st_size, st.st_mtime_ns))
+                    st = path.lstat()
+                    files.append((str(path), st.st_mode, st.st_size, st.st_mtime_ns))
                 except OSError:
-                    files.append((name, 0, 0, 0))
+                    files.append((str(path), 0, 0, 0))
+            files.sort()
             return (read_git(root, "rev-parse", "HEAD"), read_git(root, "rev-parse", "--symbolic-full-name", "HEAD"),
                     read_git(root, "for-each-ref", "refs/heads", "refs/tags", "refs/stash"),
                     read_git(root, "diff", "--cached", "--raw", "HEAD"), files)
@@ -2710,9 +2716,13 @@ class Interactive:
         try:
             sha = read_git(self.cwd, "rev-parse", "--verify", "--quiet", "--end-of-options", ref + "^{commit}").strip()
             merge = len(read_git(self.cwd, "rev-list", "--parents", "-n", "1", sha).split()) > 2
-            before = state()
         except WorkbenchError:
             self.say(f"No commit {ref} here. /review-commit [COMMIT] [what to look at]; without a commit, HEAD.", "err")
+            return
+        try:
+            before = state()
+        except WorkbenchError as exc:
+            self.say(f"Could not record the state of the repository, so no review was started: {exc}", "err")
             return
         problem = session.credentials_problem(self.agent.cfg)
         if problem:
@@ -2734,6 +2744,12 @@ class Interactive:
         line = (f"exec {shlex.join([*otto, '--resume', d.name, '-p', '-'])} "
                 f"< {shlex.quote(str(d / 'review-task.md'))} > {shlex.quote(str(report))}")
         got = self.run_watched(line, f"Reviewing {sha[:10]} in a new session")
+        try:
+            changed = state() != before
+        except WorkbenchError:
+            changed = True
+        if changed:       # it was told not to, which is no guarantee; said first, however the review ended
+            self.say("Branches or uncommitted files changed during the review; look at `git status`.", "warn")
         if got is None:
             self.say(f"Review stopped; nothing was shared. Its session is {d.name}.", "warn")
             return
@@ -2748,12 +2764,6 @@ class Interactive:
             return
         self.renderer.info(Md(text, self.renderer.syntax))
         self.say(f"Commit {sha[:10]}, reviewed by session {d.name} (otto --resume {d.name}).", "dim")
-        try:
-            changed = state() != before
-        except WorkbenchError:
-            changed = True
-        if changed:                                   # it was told not to, which is no guarantee
-            self.say("Branches or uncommitted files changed during the review; look at `git status`.", "warn")
         if text.splitlines()[-1].strip(" *`.") not in ("PASS", "CHANGES-REQUESTED"):
             self.say("The report does not end in a verdict; do not take it for a PASS.", "warn")
         self.share(f"I had a separate session, which has not seen this conversation, review commit {sha}. "

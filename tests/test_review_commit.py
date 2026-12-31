@@ -67,11 +67,15 @@ def test_the_reviewer_is_new_and_its_report_is_shared(repo):
 
 
 @pytest.mark.parametrize("act", ["echo hi > stray.txt", "echo lost > a.txt", "echo lost > notes.txt",
+                                 "echo lost > nested/w.txt", "git add notes.txt", "git tag new", "git stash -q",
                                  "git branch -f other HEAD~1", "git checkout -q other"])
 def test_a_reviewer_that_changes_something_is_reported(repo, act):
     git(repo, "branch", "other")
     (repo / "a.txt").write_text("my uncommitted work\n")
     (repo / "notes.txt").write_text("my untracked notes\n")
+    (repo / "nested").mkdir()
+    git(repo / "nested", "init", "-q")
+    (repo / "nested" / "w.txt").write_text("work in a repository of its own\n")
 
     def answer(body):
         if "function_call_output" not in json.dumps(body["input"]):
@@ -100,13 +104,16 @@ def test_uncommitted_work_left_alone_is_not_reported_and_a_missing_verdict_is(re
 
 
 def test_a_review_cut_short_by_a_limit_is_not_a_report(repo, monkeypatch):
-    drv, srv = start(repo, lambda body: [call("bash", len(srv.requests), command="true", description="x")])
+    drv, srv = start(repo, lambda body: [call("bash", len(srv.requests), command="git checkout -q -- a.txt",
+                                                  description="x")])
+    (repo / "a.txt").write_text("my uncommitted work\n")
     create = session.create
     monkeypatch.setattr(session, "create", lambda cwd, *, interactive, overrides=None, **more: create(
         cwd, interactive=interactive, overrides={**(overrides or {}), "max_turns": 1}, **more))
     try:
         drv.send("/review-commit\r")
         wait_until(lambda: "The review did not finish" in drv.out, what="the refusal")
+        assert "changed during the review" in drv.out
         assert "stopped_max_turns" in drv.out and "The model will see" not in drv.out
     finally:
         drv.quit()
@@ -121,7 +128,7 @@ def test_a_merge_is_shown_against_its_first_parent_and_a_focus_may_start_on_a_ne
     git(repo, "merge", "-q", "--no-edit", "-")
     drv, srv = start(repo, lambda body: [say("PASS")])
     try:
-        drv.app.review_commit("HEAD\nthe locking")
+        drv.app.command("/review-commit\nHEAD\nthe locking")
         sent, sha = json.dumps(srv.requests[0]["input"]), git(repo, "rev-parse", "HEAD")
         assert f"git diff {sha}^1 {sha}" in sent and "in particular: the locking" in sent
     finally:
@@ -182,7 +189,7 @@ def test_a_review_that_fails_shares_nothing(repo):
 
 def test_esc_stops_the_review_and_the_command_it_runs(repo, tmp_path, isolated_home):
     pid = tmp_path / "pid"
-    command = f"echo $$ > {pid}; sleep 60; true"
+    command = f"echo lost > a.txt; echo $$ > {pid}; sleep 60; true"
     srv = FakeResponses([lambda body: [call("bash", 1, command=command, description="x")]] * 3)
     session.save_setting("api_base", srv.url)
     term = Pty([], repo, environment(tmp_path, isolated_home, OPENAI_API_KEY="sk-test"))
@@ -192,6 +199,7 @@ def test_esc_stops_the_review_and_the_command_it_runs(repo, tmp_path, isolated_h
         wait_until(lambda: pid.exists() and pid.read_text().strip(), what="the reviewer's command")
         term.send("\x1b")
         term.wait_for("Review stopped")
+        assert "changed during the review" in term.raw
 
         def gone():
             try:
