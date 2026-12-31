@@ -139,8 +139,9 @@ def read_git(cwd: Path, *args: str, timeout: int = 20, names: list[str] | None =
 
 def snapshot(root: Path) -> dict[tuple[int, str, str], Any]:
     """What a process told to change nothing could have changed: HEAD, branches, tags, stashes, the index and
-    uncommitted files, here and in every repository inside; compare two with changes(). Files by size and time: status
-    says only that one is modified, and says the same after its contents were lost."""
+    files that are not ignored, here and in every repository inside; compare two with changes(). Every file by size
+    and time, not those diff or status list: which these are depends on filters, settings and how fresh the index is,
+    and a modified file is listed the same after its contents were lost."""
     root = root.resolve()
     seen: dict[tuple[int, str, str], Any] = {}
     todo, visited = [root], set()
@@ -163,14 +164,8 @@ def snapshot(root: Path) -> dict[tuple[int, str, str], Any]:
         # the ref is only the newest; the list is empty when its reflog has expired
         seen[0, inside, "stashes"] = (read("for-each-ref", "refs/stash"), read("stash", "list", "--format=%H"))
         seen[0, inside, "the index"] = index
-        # =dirty: Git would look into a submodule with the filters its config names; it gets its own turn here.
-        # --no-renames: the name a file was renamed from is left out otherwise, and with it a deletion
-        names = (read("diff", "--no-ext-diff", "--no-renames", "--ignore-submodules=dirty", "--name-only", "-z",
-                      "HEAD", "--") if head else read("ls-files", "-z")).split("\0")
+        names = [e.partition("\t")[2] for e in index.split("\0")]
         names += read("ls-files", "--others", "--exclude-standard", "-z").split("\0")
-        # repositories inside, and what diff leaves out: skip-worktree (S) and assume-unchanged (lower case)
-        names += [e.partition("\t")[2] for e in index.split("\0")
-                  if e[2:8] == "160000" or e[:1] == "S" or e[:1].islower()]
         for name in set(filter(None, names)):
             path = repo / name
             try:
@@ -179,6 +174,8 @@ def snapshot(root: Path) -> dict[tuple[int, str, str], Any]:
                     seen[1, inside, name] = (st.st_mode, st.st_size, st.st_mtime_ns)
                 elif (path / ".git").exists() and path.resolve().is_relative_to(root):
                     todo.append(path.resolve())
+                else:                                # not its time: an ignored file made in it changes that too
+                    seen[1, inside, name] = st.st_mode
             except OSError:
                 seen[1, inside, name] = None
     return seen

@@ -208,9 +208,21 @@ def test_marking_a_file_as_unchanged_is_a_change_of_the_index(repo):
     assert "the index" in workbench.changes(before, workbench.snapshot(repo))
 
 
-def test_a_clean_file_written_again_with_the_same_contents_is_no_change(repo):
+def test_a_clean_file_replaced_by_a_directory_is_seen(repo):
     before = workbench.snapshot(repo)
+    (repo / "a.txt").unlink()
+    (repo / "a.txt").mkdir()
+    assert workbench.changes(before, workbench.snapshot(repo)) == ["a.txt"]
+
+
+def test_a_snapshot_runs_no_filter_and_a_refreshed_index_is_no_change(repo, tmp_path):
+    ran = tmp_path / "ran"
+    (repo / ".gitattributes").write_text("*.txt filter=a=b\n")
+    git(repo, "config", "filter.a=b.clean", f"touch '{ran}'; cat")
     os.utime(repo / "a.txt", (1, 1))
+    before = workbench.snapshot(repo)
+    assert not ran.exists()
+    git(repo, "status")
     assert workbench.changes(before, workbench.snapshot(repo)) == []
 
 
