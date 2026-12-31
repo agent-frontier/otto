@@ -8,6 +8,7 @@ import os
 import re
 import shlex
 import shutil
+import stat
 import subprocess
 import sys
 import threading
@@ -138,9 +139,8 @@ def read_git(cwd: Path, *args: str, timeout: int = 20, names: list[str] | None =
 
 def snapshot(root: Path) -> dict[tuple[int, str, str], Any]:
     """What a process told to change nothing could have changed: HEAD, branches, tags, stashes, the index and
-    files that are not ignored, here and in every repository inside; compare two with changes(). Every file by size
-    and time, not what diff or status lists: those say the same of a modified file after its contents were lost, fold
-    a deletion into a rename, and leave out files marked as unchanged."""
+    uncommitted files, here and in every repository inside; compare two with changes(). Files by size and time: status
+    says only that one is modified, and says the same after its contents were lost."""
     root = root.resolve()
     seen: dict[tuple[int, str, str], Any] = {}
     todo, visited = [root], set()
@@ -157,28 +157,28 @@ def snapshot(root: Path) -> dict[tuple[int, str, str], Any]:
             head = read("rev-parse", "--verify", "--quiet", "HEAD")
         except WorkbenchError:
             head = ""                                            # no commit yet
-        index = read("ls-files", "--stage", "-z")
+        index = read("ls-files", "--stage", "-v", "-z")                 # -v: marked as unchanged, too
         seen[0, inside, "HEAD"] = (head, read("branch", "--show-current"))
         seen[0, inside, "branches or tags"] = read("for-each-ref", "refs/heads", "refs/tags")
         # the ref is only the newest; the list is empty when its reflog has expired
         seen[0, inside, "stashes"] = (read("for-each-ref", "refs/stash"), read("stash", "list", "--format=%H"))
         seen[0, inside, "the index"] = index
-        names = [e.partition("\t")[2] for e in index.split("\0")]
+        # =dirty: Git would look into a submodule with the filters its config names; it gets its own turn here.
+        # --no-renames: the name a file was renamed from is left out otherwise, and with it a deletion
+        names = (read("diff", "--no-ext-diff", "--no-renames", "--ignore-submodules=dirty", "--name-only", "-z",
+                      "HEAD", "--") if head else read("ls-files", "-z")).split("\0")
         names += read("ls-files", "--others", "--exclude-standard", "-z").split("\0")
-        files = set()
+        # repositories inside, and what diff leaves out: skip-worktree (S) and assume-unchanged (lower case)
+        names += [e.partition("\t")[2] for e in index.split("\0")
+                  if e[2:8] == "160000" or e[:1] == "S" or e[:1].islower()]
         for name in set(filter(None, names)):
             path = repo / name
-            if not path.is_dir() or path.is_symlink():
-                files.add(name)
-            elif (path / ".git").exists():
-                if path.resolve().is_relative_to(root):
-                    todo.append(path.resolve())
-            else:                                        # a submodule that is not set up: Git lists nothing in it
-                files.update((Path(top) / f).relative_to(repo).as_posix() for top, _, fs in os.walk(path) for f in fs)
-        for name in files:
             try:
-                st = (repo / name).lstat()
-                seen[1, inside, name] = (st.st_mode, st.st_size, st.st_mtime_ns)
+                st = path.lstat()
+                if not stat.S_ISDIR(st.st_mode):
+                    seen[1, inside, name] = (st.st_mode, st.st_size, st.st_mtime_ns)
+                elif (path / ".git").exists() and path.resolve().is_relative_to(root):
+                    todo.append(path.resolve())
             except OSError:
                 seen[1, inside, name] = None
     return seen

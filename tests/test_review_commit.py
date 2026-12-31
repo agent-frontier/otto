@@ -202,11 +202,27 @@ def test_a_snapshot_sees_a_stash_without_a_reflog(repo):
     assert workbench.changes(before, workbench.snapshot(repo)) == ["stashes"]
 
 
-def test_a_snapshot_sees_files_in_a_submodule_that_is_not_set_up(nested):
-    git(nested, "submodule", "deinit", "-f", "sub")
-    before = workbench.snapshot(nested)
-    (nested / "sub" / "x").write_text("x")
-    assert workbench.changes(before, workbench.snapshot(nested)) == ["sub/x"]
+def test_marking_a_file_as_unchanged_is_a_change_of_the_index(repo):
+    before = workbench.snapshot(repo)
+    git(repo, "update-index", "--assume-unchanged", "a.txt")
+    assert "the index" in workbench.changes(before, workbench.snapshot(repo))
+
+
+def test_a_clean_file_written_again_with_the_same_contents_is_no_change(repo):
+    before = workbench.snapshot(repo)
+    os.utime(repo / "a.txt", (1, 1))
+    assert workbench.changes(before, workbench.snapshot(repo)) == []
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="needs symbolic links")
+def test_a_link_that_cannot_be_followed_does_not_stop_the_snapshot(repo):
+    (repo / "clean").symlink_to("x" * 300)
+    git(repo, "add", "clean")
+    git(repo, "commit", "-qm", "link")
+    (repo / "new").symlink_to("y" * 300)
+    before = workbench.snapshot(repo)
+    (repo / "new").unlink()
+    assert workbench.changes(before, workbench.snapshot(repo)) == ["new"]
 
 
 def test_exact_output_is_neither_cut_nor_changed(tmp_path):
