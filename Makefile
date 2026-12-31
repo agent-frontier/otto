@@ -7,7 +7,7 @@ SHARDS ?= 3
 PYTEST_ARGS ?=
 GO ?= go
 JANUS ?= v0.16.3
-WGM ?= v0.5.1
+WGM ?= v0.6
 OTTO_HOME ?= $(HOME)/.otto
 RUN = $(UV) run --no-sync --python $(PYTHON)
 # Small selections may leave an empty shard, which pytest correctly treats as an error.
