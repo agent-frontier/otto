@@ -102,6 +102,7 @@ sharing.
 | `/theme auto` | follow terminal appearance where supported; run again to recheck the background |
 | `/resume` keys | Ctrl-A every folder's sessions, Ctrl-R rename, Ctrl-D delete (to `~/.otto/trash`) |
 | `/init`, `/review` | ask the model to write an AGENTS.md for this repository, or to review the uncommitted changes |
+| `/loop` | [new sessions work on a goal](#a-loop-of-fresh-sessions) until a command succeeds: `/loop --check 'COMMAND' GOAL` |
 | `/review-commit [COMMIT] [focus]` | [a new session reviews a commit](#a-review-by-a-fresh-session); HEAD when none is named |
 | `/context` | open the model's editable transcript in `$EDITOR` |
 | `/skills` | the skills this folder's sessions are told about |
@@ -146,6 +147,36 @@ A word after `/` that is no command is not sent to the model: Otto says so and o
 
 A turn longer than 30 seconds rings the terminal bell when it ends; set `"notify": "system"` (macOS notification) or
 `"off"` in `~/.otto/config.json`.
+
+### A loop of fresh sessions
+
+A [Wiggum loop](wiggum.md) gives one goal to one new session after another, in the same folder, until a command you
+choose succeeds. In a session, options go before the goal:
+
+```
+/loop --check 'make test' fix the failing date tests
+/loop --check 'make test' --review --max 8 work through TODO.md
+```
+
+Or from a shell, where the goal is quoted: `otto loop --check 'make test' 'fix the failing date tests'`.
+
+| Option | |
+|---|---|
+| `--check 'COMMAND'` | it is done when this exits 0; its output goes to the next attempt when it does not |
+| `--review` | a separate session must also accept the result; what it finds goes to the next attempt |
+| `--max N` | attempts at most, 5 by default |
+| `--check-timeout MINUTES` | a check has failed when it takes longer, or leaves something running that still holds its output; 30 by default |
+| `--resume ID` | go on with an earlier loop, on its connection and model (`--model` and `--effort` change the model), for up to `--max` attempts more |
+
+A loop needs `--check`, `--review` or both: the model saying it is done does not end one. Each attempt sees the goal,
+the last check or review, and a notes file the attempts keep for each other, but no earlier conversation. The loop also
+stops when two attempts in a row change no file, when a session fails, and on Esc or Ctrl-C. Outside a Git repository it
+cannot tell whether an attempt, or a reviewer, changed anything.
+
+A log piped into the folder (`| tee log`) counts as a change there: keep it elsewhere, or in an ignored file.
+
+Every attempt and review is a paid model run with your permissions, in your working folder. Commit first, so that you
+can see and undo what a loop did. Loops are kept in `~/.otto/loops/`, and their sessions are ordinary ones.
 
 ## What the model is given
 

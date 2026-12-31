@@ -650,6 +650,17 @@ def run_print(task: str, cwd: Path, overrides: dict[str, Any], as_json: bool = F
     return rc
 
 
+def cmd_loop(args: argparse.Namespace) -> int:
+    from otto import loop
+    overrides = {k: v for k, v in (("model", args.session_model), ("reasoning_effort", args.session_effort),
+                                    ("provider", args.provider), ("api_base", args.api_base),
+                                    ("api_key_env", args.api_key_env)) if v}
+    goal = sys.stdin.read() if args.goal == "-" else args.goal
+    with sigterm_interrupts():
+        return loop.main(Path.cwd(), goal=goal, check=args.check, review=args.review, most=args.max,
+                         resume=args.loop_resume, overrides=overrides, like=args.like, minutes=args.check_timeout)
+
+
 VALUE_OPTIONS = {"-p", "--print", "--model", "--effort", "--provider", "--api-base", "--api-key-env"}
 
 
@@ -1446,6 +1457,18 @@ def main(argv: list[str] | None = None) -> int:
     p.set_defaults(func=cmd_gc)
     sub.add_parser("update", help="upgrade Otto with the tool that installed it (uv, pipx or pip)").set_defaults(
         func=cmd_update)
+    p = sub.add_parser("loop", help="try a goal in new sessions, one after another, until a command succeeds")
+    p.add_argument("goal", nargs="?", default="", help="what to achieve; `-` reads it from standard input")
+    p.add_argument("--check", default="", metavar="COMMAND", help="done when this shell command exits 0")
+    p.add_argument("--review", action="store_true", help="done only when a separate session accepts the result")
+    p.add_argument("--max", type=int, default=5, metavar="N", help="attempts at most (default 5)")
+    p.add_argument("--check-timeout", type=float, metavar="MINUTES", help="a check fails after this long (default 30)")
+    p.add_argument("--resume", dest="loop_resume", metavar="ID", help="go on with an earlier loop")
+    # as before the word `loop`; SUPPRESS keeps what was given there
+    p.add_argument("--model", dest="session_model", default=argparse.SUPPRESS, help="model for its sessions")
+    p.add_argument("--effort", dest="session_effort", default=argparse.SUPPRESS, help="their reasoning effort")
+    p.add_argument("--like", help=argparse.SUPPRESS)       # the session whose model and connection to use (/loop)
+    p.set_defaults(func=cmd_loop)
     p = sub.add_parser("check", help="live check of a provider or sign-in with a tiny agent run")
     p.add_argument("service", nargs="?", choices=[*KEY_SERVICES], help="service preset (e.g. gemini, deepseek)")
     p.add_argument("--provider", default=argparse.SUPPRESS, choices=list(providers.PROVIDERS))

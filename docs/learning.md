@@ -5,7 +5,7 @@
 ## Experiment inside one project
 
 A **harness** is the code around a model that sends it information, runs commands and records results.
-A [worker](wiggum.md#what-happens-in-a-run) could write a tool, change how it chooses context or build
+A [worker](wiggum.md#what-is-planned) could write a tool, change how it chooses context or build
 a modified copy of its own loop in [Rust](glossary.md#native-desktop). That copy, called a **variant**,
 would run in a separate container. It couldn't replace the app, change its budget, give itself more access
 or rewrite the test that decides whether it helped.

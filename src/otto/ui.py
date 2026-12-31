@@ -53,6 +53,7 @@ COMMAND_GROUPS = [
     ("Conversation", {
         "/diff": "file changes since your last message (/diff all: since the first; /diff PATH: one file)",
         "/undo": "put the files back as they were before your last message",
+        "/loop": "try a goal in new sessions until a command succeeds (/loop --check 'make test' GOAL)",
         "/review-commit": "have a new session review a commit (/review-commit [COMMIT] [what to look at])",
         "/copy": "copy the model's last reply (/copy 2: the one before it; /copy code: a code block in it)",
         "/fork": "copy this conversation into a new session and go on there (also /branch)",
@@ -102,7 +103,7 @@ PERMISSION_KEYS = ("project_instructions",)
 # what reaches the same model the same way, for a session started on this one's behalf (/review-commit)
 CONNECTION_KEYS = ("provider", "api_base", "api_key_env", "auth", "gateway", "connection_id", "model",
                    "reasoning_effort", "context_window", "max_output_tokens", "request_extra", "service_tier",
-                   "model_defaults")
+                   "model_defaults", "model_options", "image_max_bytes", "accounts")
 REVIEW_TASK = """Review commit {sha} (`{show}`) as a careful reviewer who did not write it: bugs, \
 missed cases, missing tests, and anything that does not do what it seems to mean, most important first, each with \
 the file and line.
@@ -1934,7 +1935,8 @@ class Interactive:
         later = "at its next step" if self.busy else "with your next message"
         self.renderer.info(Text(f"The model will see {what} {later}{hint}.", style="dim"))
 
-    def run_watched(self, command: str, label: str, limit: int = 40000) -> tuple[int, str] | None:
+    def run_watched(self, command: str, label: str, limit: int = 40000,
+                    grace: float = 2) -> tuple[int, str] | None:
         """Run a shell command with a line saying so: (exit code, output), or None when the person stopped it."""
         procs: list[Any] = []
         try:
@@ -1949,7 +1951,7 @@ class Interactive:
             if done:
                 return got
             if procs:
-                inputs.stop_shell(procs[0])
+                inputs.stop_shell(procs[0], grace)
         except KeyboardInterrupt:
             pass
         return None
@@ -2634,6 +2636,8 @@ class Interactive:
             self.renderer.info(grid if found else Text("No skills: `otto skills` says where they go.", style="dim"))
         elif cmd == "/update":
             return self.update()
+        elif cmd == "/loop":
+            self.wiggum(arg)
         elif cmd == "/review-commit":
             self.review_commit(arg)
         elif cmd == "/new":
@@ -2747,6 +2751,33 @@ class Interactive:
             self.say("The report does not end in a verdict; do not take it for a PASS.", "warn")
         self.share(f"I had a separate session, which has not seen this conversation, review commit {sha}. "
                    f"Its report:\n\n{text}", what="the report")
+
+    def wiggum(self, arg: str) -> None:
+        """`otto loop` on this session's model and connection, in a process of its own. How it ended is shown here
+        and shared with the model, as `!command` is."""
+        from otto import loop
+        try:
+            options, goal = loop.split_line(arg)
+        except ValueError as exc:
+            self.say(str(exc), "err")
+            return
+        if not options or not (goal or any(o.startswith("--resume=") for o in options)):
+            self.say("/loop --check 'COMMAND' [--review] [--max N] GOAL: new sessions work on GOAL, one after another, "
+                     "until COMMAND succeeds. /loop --resume ID goes on with an earlier one.", "err")
+            return
+        report = self.dir / "loop-report.txt"
+        otto = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, "-P", "-m", "otto"]
+        line = shlex.join([*otto, "loop", f"--like={self.dir.name}", *options, *(["--", goal] if goal else [])])
+        got = self.run_watched(f"exec {line} > {shlex.quote(str(report))}", "Looping in new sessions",
+                               grace=10)               # it first stops its own check, which may take a while to end
+        text = report.read_text(encoding="utf-8", errors="replace").strip() if report.exists() else ""
+        if got is not None and not text:               # it did not start: the reason is on stderr
+            self.say("\n".join(got[1].strip().splitlines()[-12:]) or f"The loop failed (exit {got[0]}).", "err")
+            return
+        self.say(text or "Loop stopped.", "warn" if got is None or got[0] else "ok")
+        if text:
+            self.share("I ran a loop of separate sessions in this folder, which have not seen this conversation, on "
+                       f"this goal:\n\n{goal or '(resumed)'}\n\nHow it ended:\n\n{text}", what="how it ended")
 
     def update(self) -> str | None:
         """Update Otto as `otto update` does. When that changed the installation, leave so that the new one can take

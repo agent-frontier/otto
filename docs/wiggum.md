@@ -1,6 +1,17 @@
 # Wiggum loops
 
-**The built-in loop is under design.** The [WGM](https://github.com/agent-frontier/wgm) skill works in Otto today.
+**Loops work today, one attempt at a time in your own folder.** Parallel workers, containers and a task queue are
+still under design.
+
+## Run a loop today
+
+```sh
+otto loop --check 'make test' 'fix the failing date tests'
+```
+
+Or type `/loop --check 'make test' fix the failing date tests` in a session. Each attempt is a new session. The loop
+ends when the command succeeds, not when the model says so. Add `--review` to have a separate session judge the result
+as well. [Options and limits](usage.md#a-loop-of-fresh-sessions).
 
 ## Use WGM today
 
@@ -18,7 +29,10 @@ A repository, a batch of documents or a folder of spreadsheets can all be projec
 what you want back and how to judge it. If only a person can decide whether a result is good, the task waits
 for that decision. A model saying “done” isn't proof.
 
-## What happens in a run?
+## What is planned?
+
+This is the design for the full version. `otto loop` does steps 3 and 4 for one attempt at a time, without the
+separate folders and containers.
 
 1. **Plan.** Inspired by [WGM](https://github.com/agent-frontier/wgm), the planned built-in loop would turn
    your goal into tasks and checks. You would start execution separately.
