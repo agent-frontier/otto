@@ -750,7 +750,7 @@ def test_a_merge_is_finished_or_says_why_not(repo, did):
     hook.parent.mkdir(exist_ok=True)
     hook.write_text("#!/bin/sh\necho not today >&2\nexit 1\n")
     hook.chmod(0o755)
-    refused(repo, name, "failed, so it was undone")
+    refused(repo, name, "did not finish, so it was undone")
     assert not git(repo, "status", "--porcelain")
     hook.unlink()
     assert "Merged" in run(repo, "--merge", name).stdout
@@ -827,3 +827,107 @@ def test_a_content_filter_is_no_change(repo):
     got = run(repo, "--worktree", "--check", "true", "a goal")
     assert "had nothing to do" in got.stdout and "Changed there" not in got.stdout
     assert len(git(repo, "worktree", "list").splitlines()) == 1
+
+
+def hook(repo, name, script):
+    path = repo / ".git" / "hooks" / name
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(f"#!/bin/sh\n{script}\n")
+    path.chmod(0o755)
+    return path
+
+
+def test_a_merge_out_of_time_says_what_really_happened(repo, did, monkeypatch):
+    monkeypatch.setattr(loop.gitflow, "MERGE_SECONDS", 1)
+    name, _ = did("echo two > a.txt")
+    head = git(repo, "rev-parse", "HEAD")
+    slow = hook(repo, "pre-merge-commit", "sleep 4")
+    with pytest.raises(loop.WorkbenchError, match="so it was undone"):
+        loop.merge(name)
+    assert git(repo, "rev-parse", "HEAD") == head and not git(repo, "status", "--porcelain")
+    slow.unlink()
+    hook(repo, "post-merge", "sleep 4")
+    text = loop.merge(name)
+    assert "The merge is made, but" in text and "Merged" in text
+    assert git(repo, "rev-parse", "HEAD") != head and (repo / "a.txt").read_text() == "two\n"
+
+
+def test_ctrl_c_in_a_merge_undoes_it(repo, did, tmp_path):
+    name, _ = did("echo two > a.txt")
+    head = git(repo, "rev-parse", "HEAD")
+    hook(repo, "pre-merge-commit", f"touch {tmp_path}/on; sleep 20")
+    proc = subprocess.Popen([sys.executable, "-m", "otto", "loop", "--merge", name], cwd=repo, text=True,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
+    try:
+        wait_until(lambda: (tmp_path / "on").exists(), what="the hook")
+        os.killpg(proc.pid, signal.SIGINT)
+        _, err = proc.communicate(timeout=20)
+        assert proc.returncode and "so it was undone" in err and "Traceback" not in err
+        assert git(repo, "rev-parse", "HEAD") == head and not git(repo, "status", "--porcelain")
+    finally:
+        proc.kill()
+
+
+@pytest.fixture
+def submodule(repo, tmp_path):
+    lib = tmp_path / "lib"
+    lib.mkdir()
+    git(lib, "init", "-q")
+    git(lib, "commit", "-q", "--allow-empty", "-m", "lib")
+    git(repo, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(lib), "sub")
+    git(repo, "commit", "-qm", "sub")
+    return repo / "sub"
+
+
+def test_files_in_a_submodule_s_empty_folder_are_seen(repo, submodule, did):
+    name, folder = did("echo x > sub/new.py")
+    refused(repo, name, "sub")
+    assert loop.changed(loop.load(name)[1]["worktree"]) == ["done.txt", "sub"]
+    assert os.path.exists(f"{folder}/sub/new.py")
+
+
+def test_a_folder_that_could_not_be_removed_is_named(repo, submodule):
+    git(repo, "config", "protocol.file.allow", "always")
+    setup = "git -c protocol.file.allow=always submodule update --init -q"
+    got = run(repo, "--worktree", "--check", setup, "a goal")
+    assert "had nothing to do" in got.stdout and "--discard" in got.stdout, got.stdout + got.stderr
+
+
+@pytest.mark.parametrize("command", ["echo two > a.txt", "rm a.txt"])
+def test_edits_git_was_told_not_to_check_are_kept(repo, did, command):
+    name, _ = did(command)
+    git(repo, "update-index", "--assume-unchanged", "a.txt")
+    (repo / "a.txt").write_text("LOCAL\n")
+    refused(repo, name, "told not to check: a.txt")
+    assert (repo / "a.txt").read_text() == "LOCAL\n"
+
+
+def test_a_merge_does_not_bring_back_a_commit_that_was_taken_out(repo, did):
+    (repo / "secret.txt").write_text("s\n")
+    git(repo, "add", ".")
+    git(repo, "commit", "-qm", "secret")
+    name, _ = did("true")
+    git(repo, "reset", "-q", "--hard", "HEAD~1")
+    refused(repo, name, "would bring it back")
+    assert not (repo / "secret.txt").exists()
+
+
+def test_a_folder_git_no_longer_lists_is_not_called_removed(repo, did, tmp_path):
+    name, folder = did("true")
+    os.rename(folder, tmp_path / "away")
+    git(repo, "worktree", "prune")
+    os.rename(tmp_path / "away", folder)
+    got = run(repo, "--discard", name)
+    assert got.returncode == 2 and "nothing was removed" in got.stderr
+    assert git(repo, "branch", "--list", f"loop-{name}") and os.path.exists(f"{folder}/done.txt")
+
+
+def test_a_failed_checkout_leaves_no_branch(repo):
+    (repo / ".gitattributes").write_text("*.dat filter=f\n")
+    (repo / "x.dat").write_text("x\n")
+    git(repo, "add", ".")
+    git(repo, "commit", "-qm", "filtered")
+    git(repo, "config", "filter.f.smudge", "false")
+    git(repo, "config", "filter.f.required", "true")
+    got = run(repo, "--worktree", "--check", "false", "a goal")
+    assert got.returncode == 2 and "loop-" not in git(repo, "branch")

@@ -659,7 +659,8 @@ def cmd_loop(args: argparse.Namespace) -> int:
         if args.goal or args.check or args.review or args.worktree:
             print("--merge and --discard take only the loop's ID.", file=sys.stderr)
             return 2
-        return loop.finish(loop.merge if args.merge else loop.discard, args.merge or args.discard)
+        with sigterm_interrupts():
+            return loop.finish(loop.merge if args.merge else loop.discard, args.merge or args.discard)
     goal = sys.stdin.read() if args.goal == "-" else args.goal
     with sigterm_interrupts():
         return loop.main(Path.cwd(), goal=goal, check=args.check, review=args.review, most=args.max,

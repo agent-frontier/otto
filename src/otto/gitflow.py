@@ -20,6 +20,7 @@ from otto.workbench import (WorkbenchError, filters, git, git_root, push_target,
 _PRS: dict[tuple[str, str], tuple[float, dict[str, Any] | None]] = {}
 _PRS_LOCK = threading.Lock()
 PR_TTL = 60.0
+MERGE_SECONDS = 600                                    # its hooks may run tests
 
 
 def web_url(remote: str) -> str | None:
@@ -255,11 +256,15 @@ def new_worktree(project: Path, branch: str, base: str = "") -> Path:
 
 def in_the_way(main: Path, branch: str) -> list[str]:
     """What a merge of *branch* would write over in *main* though Git does not track it there. Git itself refuses only
-    for files that are not ignored: an ignored one, a local .env or database, is replaced without a word."""
+    for files that are not ignored: an ignored one, a local .env or database, is replaced without a word. So are edits
+    in a file marked assume-unchanged."""
     incoming = read_git(main, "diff", "--name-only", "--no-renames", "--no-ext-diff", "--no-textconv",
                         "--diff-filter=d", "-z", f"HEAD...{branch}", exact=True)
     tracked = set(read_git(main, "ls-files", "-z", exact=True).split("\0"))
-    found = set()
+    touched = read_git(main, "diff", "--name-only", "--no-renames", "--no-ext-diff", "--no-textconv", "-z",
+                       f"HEAD...{branch}", exact=True).split("\0")            # a deletion loses such edits as well
+    unchecked = {row[2:] for row in read_git(main, "ls-files", "-v", "-z", exact=True).split("\0") if row[:1].islower()}
+    found = unchecked & set(touched)
     for name in filter(None, incoming.split("\0")):
         parts = name.split("/")
         for n in range(1, len(parts) + 1):
@@ -298,23 +303,26 @@ def merge_back(worktree: Path, into: Path | None = None) -> dict[str, Any]:
     require(not merging(), f"A merge is in progress in {main}. Finish or abort it first.", 409)
     lost = in_the_way(main, branch)
     more = f" and {len(lost) - 8} more" if len(lost) > 8 else ""
-    require(not lost, f"The merge would write over files in {main} that Git does not track: {', '.join(lost[:8])}{more}. "
-                      "Move them away, then merge again.", 409)
+    require(not lost, f"The merge would write over files in {main} that Git does not track, or was told not to check: "
+                      f"{', '.join(lost[:8])}{more}. Move them away, then merge again.", 409)
+    before, note = _try(main, "rev-parse", "HEAD"), ""
     try:
         # the options undo what branch.<name>.mergeOptions may say; a renamed directory would move files to where
         # in_the_way did not look
         out = git(main, "-c", "merge.directoryRenames=false", "merge", "--no-ff", "--commit", "--no-squash",
-                  "--no-edit", branch, timeout=120)
-    except WorkbenchError as exc:
-        why = "conflicts" if _try(main, "ls-files", "--unmerged") else "failed"
-        if merging():
-            try:
-                git(main, "merge", "--abort")
-            except WorkbenchError as left:
-                raise WorkbenchError(f"The merge into {target} {why} and could not be undone; look at {main}.\n\n"
-                                     f"{exc}\n\n{left}", 409) from None
-        raise WorkbenchError(f"The merge into {target} {why}, so it was undone; nothing changed in {main}. "
-                             f"Merge in a terminal to resolve it.\n\n{exc}", 409) from None
+                  "--no-edit", branch, timeout=MERGE_SECONDS)
+    except (WorkbenchError, KeyboardInterrupt) as exc:
+        reason = str(exc) or "Stopped by you."
+        why = "conflicts" if _try(main, "ls-files", "--unmerged") else "did not finish"
+        if _try(main, "rev-parse", "HEAD") != before:            # only what comes after it failed: a post-merge hook
+            out, note = reason, f"The merge is made, but Git did not end well after it: {reason}"
+        else:
+            # stopped in a hook, Git leaves its changes staged and no MERGE_HEAD to abort; nothing was there before
+            _try(main, *(["merge", "--abort"] if merging() else ["reset", "--merge", "HEAD"]))
+            clean = not merging() and not git(main, "status", "--porcelain=v1", "--untracked-files=no").strip()
+            raise WorkbenchError(f"The merge into {target} {why}" + (
+                f", so it was undone; nothing changed in {main}. Merge in a terminal to resolve it." if clean else
+                f" and could not be undone; look at {main}.") + f"\n\n{reason}", 409) from None
     require(_try(main, "rev-list", "--count", f"HEAD..{branch}") == "0",
             f"Git did not finish the merge into {target}; look at {main}.\n\n{out}", 409)
-    return {"output": out, "into": target, "main": str(main), "branch": branch}
+    return {"output": out, "into": target, "main": str(main), "branch": branch, "note": note}

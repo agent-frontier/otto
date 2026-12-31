@@ -308,7 +308,8 @@ def separate(cwd: Path, name: str) -> tuple[Path, dict[str, Any]]:
                 if f"branch refs/heads/{own['branch']}" in block.splitlines():
                     own["folder"] = block.split("\n", 1)[0][len("worktree "):]
                     git(root, "worktree", "remove", "--force", "--", own["folder"], timeout=120)
-                    git(root, "branch", "-D", "--", own["branch"])
+        with contextlib.suppress(WorkbenchError, OSError):       # Git may have removed the folder, but not this
+            git(root, "branch", "-D", "--", own["branch"])
         if isinstance(exc, WorkbenchError):
             raise WorkbenchError(f"Git could not make the loop's folder; a hook may have failed.\n\n{exc}") from None
         raise
@@ -326,18 +327,30 @@ def changed(own: dict[str, Any]) -> list[str]:
     names = read_git(root, "diff", "--name-only", "--no-ext-diff", "--no-textconv", "-z", own["base"], names=[],
                      exact=True)
     names += read_git(root, "ls-files", "--others", "--exclude-standard", "-z", exact=True)
-    return ["".join(c if c.isprintable() else "?" for c in n) for n in sorted(set(filter(None, names.split("\0"))))]
+    found = {*filter(None, names.split("\0")), *unseen(root)}
+    return ["".join(c if c.isprintable() else "?" for c in n) for n in sorted(found)]
+
+
+def links(listing: str) -> dict[str, str]:
+    """The submodules in what ls-tree or ls-files --stage listed: which commit each is at."""
+    rows = (row.partition("\t") for row in listing.split("\0") if row.startswith("160000 "))
+    return {path: next(w for w in info.split() if len(w) >= 40) for info, _, path in rows}
+
+
+def unseen(root: Path) -> list[str]:
+    """Submodule folders with files but no repository: a new worktree has them empty, and Git reports nothing that is
+    written there."""
+    listed = links(read_git(root, "ls-files", "--stage", "-z", exact=True))
+    return [p for p in listed if (root / p).is_dir() and not (root / p / ".git").exists() and any((root / p).iterdir())]
 
 
 def left_behind(root: Path, into: Path, base: str) -> list[str]:
     """Repositories inside the loop's folder with work a merge would not bring: Git takes in only which commit each is
     at, and the commit itself would go with the folder."""
-    def links(listing: str) -> dict[str, str]:
-        rows = (row.partition("\t") for row in listing.split("\0") if row.startswith("160000 "))
-        return {path: next(w for w in info.split() if len(w) >= 40) for info, _, path in rows}
     started = links(read_git(root, "ls-tree", "-r", "-z", base, exact=True))
     untracked = read_git(root, "ls-files", "--others", "--exclude-standard", "-z", exact=True).split("\0")
     found = [name for name in untracked if name.endswith("/")]         # listed so only when it is a repository
+    found += unseen(root)
     for path, commit in links(read_git(root, "ls-files", "--stage", "-z", exact=True)).items():
         here, there = root / path, into / path
         try:
@@ -367,6 +380,12 @@ def merge(name: str) -> str:
         now = read_git(into, "branch", "--show-current").strip()
         require(now == own["onto"], f"The loop started from {own['onto']}, and {into} is on {now or 'no branch'} now. "
                                     "Switch back, then merge again.", 409)
+        try:
+            read_git(into, "merge-base", "--is-ancestor", own["base"], "HEAD")
+        except WorkbenchError:
+            raise WorkbenchError(f"{now} no longer has commit {own['base'][:12]}, which the loop started from "
+                                 "(amended or reset?), and a merge would bring it back. Take what you want from "
+                                 f"{root} yourself.", 409) from None
         # before the commit: a refusal should leave everything as it was
         require(not git(into, "status", "--porcelain=v1", "--untracked-files=no").strip(),
                 f"{into} has uncommitted changes. Commit or stash them, then merge again.", 409)
@@ -383,8 +402,9 @@ def merge(name: str) -> str:
         if read_git(into, "rev-list", "--count", f"HEAD..{on}").strip() == "0":
             return f"Nothing to merge: {now} has all of {on} already.\nRemove its folder and branch: " \
                    f"otto loop --discard {name}"
-        gitflow.merge_back(root, into)
-    return (f"Merged {on} into {now} in {into}. Undo: git reset --merge ORIG_HEAD\n"
+        note = gitflow.merge_back(root, into)["note"]
+    return (f"{note}\n\n" if note else "") + (
+            f"Merged {on} into {now} in {into}. Undo: git reset --merge ORIG_HEAD\n"
             f"Remove its folder and branch: otto loop --discard {name}")
 
 
@@ -401,6 +421,9 @@ def discard(name: str) -> str:
         known = f"worktree {root}" in read_git(repo, "worktree", "list", "--porcelain").splitlines()
         tip = read_git(repo, "for-each-ref", "--format=%(objectname)", f"refs/heads/{own['branch']}").strip()
         require(known or tip or not root.exists(), gone)
+        require(known or not root.exists(),
+                f"Git no longer lists {root} as a folder of this repository, so nothing was removed. "
+                "Delete it yourself if you do not need it, then discard again.", 409)
         last = {tip[:12]} if tip else set()
         if known and root.is_dir():                    # it may have left its branch
             with contextlib.suppress(WorkbenchError):
@@ -414,11 +437,13 @@ def discard(name: str) -> str:
     return f"Removed the folder and branch of loop {name}. Last commit: {', '.join(sorted(last))}."
 
 
-def discard_unused(own: dict[str, Any]) -> None:
+def discard_unused(own: dict[str, Any]) -> bool:
     """Nothing was tried: leave no folder behind. Without --force, so Git still refuses if there is something in it."""
     with contextlib.suppress(WorkbenchError, OSError):
         git(Path(own["git"]), "worktree", "remove", "--", own["folder"], timeout=120)
         git(Path(own["git"]), "branch", "-D", "--", own["branch"])
+        return True
+    return False
 
 
 def finish(action: Callable[[str], str], name: str) -> int:
@@ -427,6 +452,9 @@ def finish(action: Callable[[str], str], name: str) -> int:
     except (WorkbenchError, OSError) as exc:
         print(exc, file=sys.stderr)
         return 2
+    except KeyboardInterrupt:
+        print("Stopped. Run it again to finish.", file=sys.stderr)
+        return 130
     return 0
 
 
@@ -527,8 +555,7 @@ def start(cwd: Path, d: Path, *, goal: str, check: str, review: bool, most: int,
     if own:
         with contextlib.suppress(WorkbenchError, OSError):
             files = changed(own)
-        if not rc and not state["sessions"] and not files:
-            discard_unused(own)
+        if not rc and not state["sessions"] and not files and discard_unused(own):
             return rc
         more = f" and {len(files) - 20} more" if len(files) > 20 else ""
         print(f"Its folder: {own['folder']} (branch {own['branch']})\n"
