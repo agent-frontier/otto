@@ -184,7 +184,8 @@ class Loop:
     def review(self) -> tuple[bool, str | None]:
         """(accepted, why the loop cannot go on)."""
         from otto.workbench import changes
-        base, dirty = self.state["base"], self.state["dirty"]
+        # the uncommitted changes are in the person's folder: a worktree has none that are not the loop's
+        base, dirty = self.state["base"], [] if self.state["worktree"] else self.state["dirty"]
         since = f"`git diff {base}` and `git status` show what changed since commit {base[:10]}. " if base else ""
         if dirty:
             since += (f"These files already had uncommitted changes before that: {', '.join(dirty)}. Do not reject the "
@@ -295,18 +296,60 @@ def separate(cwd: Path, name: str) -> tuple[Path, dict[str, Any]]:
             read_git(root, "rev-parse", "--verify", "--quiet", f"HEAD:{inside}")
     except WorkbenchError:
         raise WorkbenchError("--worktree starts from the last commit, and this folder is not in one yet.") from None
-    branch = f"loop-{name}"
-    target = gitflow.new_worktree(cwd, branch, base)
-    return target / inside, {"project": str(cwd), "branch": branch, "base": base, "folder": str(target),
-                             "into": str(root), "onto": read_git(root, "branch", "--show-current").strip()}
+    onto = read_git(root, "branch", "--show-current").strip()
+    require(onto, "--worktree needs a branch to merge into later, and you are on none: git switch -c NAME", 409)
+    own = {"project": str(cwd), "branch": f"loop-{name}", "base": base, "into": str(root), "onto": onto,
+           "git": str(common_dir(root)), "folder": ""}
+    try:
+        own["folder"] = str(gitflow.new_worktree(cwd, own["branch"], base))
+    except BaseException as exc:                       # a hook of the checkout can fail after the folder was made
+        with contextlib.suppress(WorkbenchError, OSError):
+            for block in read_git(root, "worktree", "list", "--porcelain").split("\n\n"):
+                if f"branch refs/heads/{own['branch']}" in block.splitlines():
+                    own["folder"] = block.split("\n", 1)[0][len("worktree "):]
+                    git(root, "worktree", "remove", "--force", "--", own["folder"], timeout=120)
+                    git(root, "branch", "-D", "--", own["branch"])
+        if isinstance(exc, WorkbenchError):
+            raise WorkbenchError(f"Git could not make the loop's folder; a hook may have failed.\n\n{exc}") from None
+        raise
+    return Path(own["folder"]) / inside, own
+
+
+def common_dir(root: Path) -> Path:
+    return (root / read_git(root, "rev-parse", "--git-common-dir").strip()).resolve()
 
 
 def changed(own: dict[str, Any]) -> list[str]:
     """The files that differ from where the loop started, committed or not."""
     root = Path(own["folder"])
-    names = read_git(root, "diff", "--name-only", "--no-ext-diff", "--no-textconv", "-z", own["base"], exact=True)
+    # names=[]: with its content filters off, every file that has one (Git LFS) would look changed
+    names = read_git(root, "diff", "--name-only", "--no-ext-diff", "--no-textconv", "-z", own["base"], names=[],
+                     exact=True)
     names += read_git(root, "ls-files", "--others", "--exclude-standard", "-z", exact=True)
     return ["".join(c if c.isprintable() else "?" for c in n) for n in sorted(set(filter(None, names.split("\0"))))]
+
+
+def left_behind(root: Path, into: Path, base: str) -> list[str]:
+    """Repositories inside the loop's folder with work a merge would not bring: Git takes in only which commit each is
+    at, and the commit itself would go with the folder."""
+    def links(listing: str) -> dict[str, str]:
+        rows = (row.partition("\t") for row in listing.split("\0") if row.startswith("160000 "))
+        return {path: next(w for w in info.split() if len(w) >= 40) for info, _, path in rows}
+    started = links(read_git(root, "ls-tree", "-r", "-z", base, exact=True))
+    untracked = read_git(root, "ls-files", "--others", "--exclude-standard", "-z", exact=True).split("\0")
+    found = [name for name in untracked if name.endswith("/")]         # listed so only when it is a repository
+    for path, commit in links(read_git(root, "ls-files", "--stage", "-z", exact=True)).items():
+        here, there = root / path, into / path
+        try:
+            if (here / ".git").exists():
+                require(not read_git(here, "status", "--porcelain", "--untracked-files=all").strip(), "Not committed.")
+                commit = read_git(here, "rev-parse", "HEAD").strip()
+            if commit != started.get(path):
+                require((there / ".git").exists(), "Not there.")
+                read_git(there, "cat-file", "-e", commit + "^{commit}")
+        except WorkbenchError:
+            found.append(path)
+    return found
 
 
 def merge(name: str) -> str:
@@ -317,17 +360,22 @@ def merge(name: str) -> str:
     with alone(d):
         root, into = Path(own["folder"]), Path(own["into"])
         require(root.is_dir(), f"{root} is gone.")
-        require(into.is_dir(), f"{into} is gone.")
+        require(into.is_dir() and common_dir(into) == Path(own["git"]), f"{into} is gone, or another repository now.")
         on = read_git(root, "branch", "--show-current").strip()
         require(on == own["branch"], f"{root} is no longer on {own['branch']} but on {on or 'no branch'}: "
                                      "look at it and merge it yourself.", 409)
         now = read_git(into, "branch", "--show-current").strip()
-        require(now == own["onto"], f"The loop started from {own['onto'] or 'no branch'}, and {into} is on "
-                                    f"{now or 'no branch'} now. Switch back, or run: git merge {on}", 409)
+        require(now == own["onto"], f"The loop started from {own['onto']}, and {into} is on {now or 'no branch'} now. "
+                                    "Switch back, then merge again.", 409)
         # before the commit: a refusal should leave everything as it was
         require(not git(into, "status", "--porcelain=v1", "--untracked-files=no").strip(),
                 f"{into} has uncommitted changes. Commit or stash them, then merge again.", 409)
-        if git(root, "status", "--porcelain=v1").strip():
+        require(not read_git(root, "ls-files", "--unmerged").strip(),
+                f"The loop left a merge with conflicts in {root}. Resolve it there, then merge again.", 409)
+        nested = left_behind(root, into, own["base"])
+        require(not nested, f"A merge would not bring what the loop did in the repositories inside {root}: "
+                            f"{', '.join(nested)}. Take it from there yourself before you discard the loop.", 409)
+        if git(root, "status", "--porcelain=v1", "--untracked-files=all").strip():
             git(root, "add", "-A", timeout=120)
             subject = " ".join(state["goal"].split())
             subject = subject if len(subject) <= 72 else subject[:71] + "…"
@@ -346,20 +394,31 @@ def discard(name: str) -> str:
     own = state["worktree"]
     require(own, f"Loop {name} worked in your own folder: there is nothing to remove.")
     with alone(d):
-        into, ref = Path(own["into"]), f"refs/heads/{own['branch']}"
-        tip = read_git(into, "for-each-ref", "--format=%(objectname:short)", ref).strip()
-        if f"worktree {own['folder']}\n" in read_git(into, "worktree", "list", "--porcelain"):
-            git(into, "worktree", "remove", "--force", "--", own["folder"], timeout=120)
+        # not the folder it was started from: that may itself be a worktree which is gone by now
+        repo, root = Path(own["git"]), Path(own["folder"])
+        gone = f"The repository is no longer at {repo}, so nothing was removed. The loop's folder: {root}"
+        require(repo.is_dir(), gone)
+        known = f"worktree {root}" in read_git(repo, "worktree", "list", "--porcelain").splitlines()
+        tip = read_git(repo, "for-each-ref", "--format=%(objectname)", f"refs/heads/{own['branch']}").strip()
+        require(known or tip or not root.exists(), gone)
+        last = {tip[:12]} if tip else set()
+        if known and root.is_dir():                    # it may have left its branch
+            with contextlib.suppress(WorkbenchError):
+                last.add(read_git(root, "rev-parse", "HEAD").strip()[:12])
+        if known:
+            git(repo, "worktree", "remove", "--force", "--", str(root), timeout=120)
         if tip:
-            git(into, "branch", "-D", "--", own["branch"])
-    return f"Removed the folder and branch of loop {name}." + (f" Its last commit was {tip}." if tip else "")
+            git(repo, "branch", "-D", "--", own["branch"])
+    if not known and not tip:
+        return f"The folder and branch of loop {name} were gone already."
+    return f"Removed the folder and branch of loop {name}. Last commit: {', '.join(sorted(last))}."
 
 
 def discard_unused(own: dict[str, Any]) -> None:
     """Nothing was tried: leave no folder behind. Without --force, so Git still refuses if there is something in it."""
     with contextlib.suppress(WorkbenchError, OSError):
-        git(Path(own["into"]), "worktree", "remove", "--", own["folder"], timeout=120)
-        git(Path(own["into"]), "branch", "-D", "--", own["branch"])
+        git(Path(own["git"]), "worktree", "remove", "--", own["folder"], timeout=120)
+        git(Path(own["git"]), "branch", "-D", "--", own["branch"])
 
 
 def finish(action: Callable[[str], str], name: str) -> int:

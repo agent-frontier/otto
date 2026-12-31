@@ -3,6 +3,7 @@ pull request), the branch, and a worktree of its own for a new conversation. Not
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import threading
@@ -252,6 +253,29 @@ def new_worktree(project: Path, branch: str, base: str = "") -> Path:
     return target.resolve()
 
 
+def in_the_way(main: Path, branch: str) -> list[str]:
+    """What a merge of *branch* would write over in *main* though Git does not track it there. Git itself refuses only
+    for files that are not ignored: an ignored one, a local .env or database, is replaced without a word."""
+    incoming = read_git(main, "diff", "--name-only", "--no-renames", "--no-ext-diff", "--no-textconv",
+                        "--diff-filter=d", "-z", f"HEAD...{branch}", exact=True)
+    tracked = set(read_git(main, "ls-files", "-z", exact=True).split("\0"))
+    found = set()
+    for name in filter(None, incoming.split("\0")):
+        parts = name.split("/")
+        for n in range(1, len(parts) + 1):
+            part = "/".join(parts[:n])
+            path = main / part
+            if part in tracked or not os.path.lexists(path):
+                break
+            if path.is_dir() and not path.is_symlink():
+                # on the way to the file; in its place only what Git does not track would be lost
+                if n < len(parts) or not read_git(main, "ls-files", "--others", "-z", "--", part, exact=True):
+                    continue
+            found.add(part)
+            break
+    return sorted(found)
+
+
 def merge_back(worktree: Path, into: Path | None = None) -> dict[str, Any]:
     """Merge the branch of a linked worktree into the branch checked out in *into*, else the main folder. Refused,
     not half done, when the main folder has changes of its own; a merge that conflicts is aborted."""
@@ -268,10 +292,29 @@ def merge_back(worktree: Path, into: Path | None = None) -> dict[str, Any]:
     require(target != branch, "The main folder has this branch checked out already.", 409)
     require(not git(main, "status", "--porcelain=v1", "--untracked-files=no").strip(),
             f"The main folder ({main}) has uncommitted changes. Commit or stash them, then merge again.", 409)
+    def merging() -> str:
+        return _try(main, "rev-parse", "--verify", "--quiet", "MERGE_HEAD")
+    # one that was resolved to our side has a clean status, and the abort below would throw it away
+    require(not merging(), f"A merge is in progress in {main}. Finish or abort it first.", 409)
+    lost = in_the_way(main, branch)
+    more = f" and {len(lost) - 8} more" if len(lost) > 8 else ""
+    require(not lost, f"The merge would write over files in {main} that Git does not track: {', '.join(lost[:8])}{more}. "
+                      "Move them away, then merge again.", 409)
     try:
-        out = git(main, "merge", "--no-ff", "--no-edit", branch, timeout=120)
+        # the options undo what branch.<name>.mergeOptions may say; a renamed directory would move files to where
+        # in_the_way did not look
+        out = git(main, "-c", "merge.directoryRenames=false", "merge", "--no-ff", "--commit", "--no-squash",
+                  "--no-edit", branch, timeout=120)
     except WorkbenchError as exc:
-        _try(main, "merge", "--abort")
-        raise WorkbenchError(f"The merge into {target} conflicts, so it was undone; nothing changed in {main}. "
+        why = "conflicts" if _try(main, "ls-files", "--unmerged") else "failed"
+        if merging():
+            try:
+                git(main, "merge", "--abort")
+            except WorkbenchError as left:
+                raise WorkbenchError(f"The merge into {target} {why} and could not be undone; look at {main}.\n\n"
+                                     f"{exc}\n\n{left}", 409) from None
+        raise WorkbenchError(f"The merge into {target} {why}, so it was undone; nothing changed in {main}. "
                              f"Merge in a terminal to resolve it.\n\n{exc}", 409) from None
+    require(_try(main, "rev-list", "--count", f"HEAD..{branch}") == "0",
+            f"Git did not finish the merge into {target}; look at {main}.\n\n{out}", 409)
     return {"output": out, "into": target, "main": str(main), "branch": branch}

@@ -667,3 +667,163 @@ def test_the_slash_command_takes_a_worktree_loop_in(repo):
         assert (repo / "new.txt").exists()
     finally:
         srv.close()
+
+
+@pytest.fixture
+def did(repo):
+    """did(command): a finished --worktree loop whose one attempt ran *command*: (ID, folder)."""
+    servers = []
+
+    def go(command, *options):
+        servers.append(serve(worker(f"{command}; touch done.txt")))
+        got, name, folder = started(repo, *options, "--check", "test -e done.txt", "a goal")
+        assert got.returncode == 0, got.stdout + got.stderr
+        return name, folder
+    git(repo, "config", "user.name", "t")
+    git(repo, "config", "user.email", "t@example.com")
+    yield go
+    for srv in servers:
+        srv.close()
+
+
+def refused(repo, name, why):
+    head = git(repo, "rev-parse", "HEAD")
+    got = run(repo, "--merge", name)
+    assert got.returncode == 2 and why in got.stderr, got.stdout + got.stderr
+    assert git(repo, "rev-parse", "HEAD") == head
+
+
+@pytest.mark.parametrize("theirs, mine", [(".env", ".env"), ("local/db", "local"), ("local", "local/db")])
+def test_a_merge_does_not_write_over_an_ignored_file(repo, did, theirs, mine):
+    (repo / ".gitignore").write_text(".env\nlocal\n")
+    git(repo, "add", ".")
+    git(repo, "commit", "-qm", "ignore")
+    (repo / mine).parent.mkdir(exist_ok=True)
+    (repo / mine).write_text("mine")
+    name, _ = did(f"mkdir -p $(dirname {theirs}); echo theirs > {theirs}; git add -f {theirs}; git commit -qm it")
+    refused(repo, name, "does not track")
+    assert (repo / mine).read_text() == "mine"
+    (repo / mine).rename(repo.parent / "away")
+    if mine == "local/db":
+        (repo / "local").rmdir()
+    assert run(repo, "--merge", name).returncode == 0 and (repo / theirs).read_text() == "theirs\n"
+
+
+def test_new_files_are_merged_whatever_status_shows(repo, did):
+    git(repo, "config", "status.showUntrackedFiles", "no")
+    name, _ = did("echo x > new.txt")
+    assert "Merged" in run(repo, "--merge", name).stdout and (repo / "new.txt").exists()
+
+
+def test_a_merge_does_not_leave_a_repository_inside_behind(repo, did):
+    new = "git init -q app; echo x > app/main.py; git -C app add .; git -C app commit -qm it"
+    who = "export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@e GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@e; "
+    name, folder = did(who + new)
+    refused(repo, name, "app")
+    git(folder, "add", "app")                                    # known to Git by then, but still only its commit
+    git(folder, "commit", "-qm", "app")
+    refused(repo, name, "app")
+
+
+def test_conflicts_the_loop_left_are_not_committed(repo, did):
+    git(repo, "switch", "-qc", "side")
+    (repo / "a.txt").write_text("side\n")
+    git(repo, "commit", "-qam", "side")
+    git(repo, "switch", "-q", "-")
+    (repo / "a.txt").write_text("main\n")
+    git(repo, "commit", "-qam", "main")
+    name, _ = did("git merge side")
+    # and a merge of the person's own, resolved to their side, is left alone
+    refused(repo, name, "left a merge with conflicts")
+    name, _ = did("true")
+    subprocess.run(["git", "merge", "side"], cwd=repo, capture_output=True)
+    git(repo, "checkout", "--ours", "a.txt")
+    git(repo, "add", "a.txt")
+    refused(repo, name, "in progress")
+    assert git(repo, "rev-parse", "MERGE_HEAD")
+
+
+def test_a_merge_is_finished_or_says_why_not(repo, did):
+    git(repo, "config", f"branch.{git(repo, 'branch', '--show-current')}.mergeOptions", "--no-commit")
+    name, _ = did("true")
+    hook = repo / ".git" / "hooks" / "pre-merge-commit"
+    hook.parent.mkdir(exist_ok=True)
+    hook.write_text("#!/bin/sh\necho not today >&2\nexit 1\n")
+    hook.chmod(0o755)
+    refused(repo, name, "failed, so it was undone")
+    assert not git(repo, "status", "--porcelain")
+    hook.unlink()
+    assert "Merged" in run(repo, "--merge", name).stdout
+    assert not git(repo, "status", "--porcelain")
+    assert git(repo, "show", "--name-only", "--format=", "HEAD^2") == "done.txt"
+
+
+def test_the_reviewer_is_not_told_of_changes_that_are_not_there(repo):
+    (repo / "a.txt").write_text("mine\n")
+
+    def answer(body):
+        if ran(body):
+            return [say("PASS")]
+        return [call("bash", 1, command="ls" if "did not do the work" in asked(body) else "echo x > a.txt")]
+    srv = serve(answer)
+    try:
+        got, _, _ = started(repo, "--review", "--check", "grep -q x a.txt", "a goal")
+        assert got.returncode == 0, got.stdout + got.stderr
+        assert "already had uncommitted changes" not in reviews(srv)[0]
+    finally:
+        srv.close()
+
+
+def test_a_discard_names_what_was_committed_off_the_branch(repo, did):
+    name, folder = did("git checkout -q --detach; echo x > new.txt; git add .; git commit -qm it")
+    refused(repo, name, "no longer on")
+    commit = git(folder, "rev-parse", "HEAD")
+    assert commit[:12] in run(repo, "--discard", name).stdout
+
+
+def test_a_discard_does_not_claim_what_it_did_not_do(repo, did):
+    name, folder = did("true")
+    repo.rename(repo.parent / "moved")
+    repo.mkdir()
+    git(repo, "init", "-q")
+    for option in ("--discard", "--merge"):
+        got = run(repo, option, name)
+        assert got.returncode == 2 and got.stderr.strip() and os.path.exists(folder)
+
+
+def test_a_loop_started_in_a_worktree_that_is_gone_can_be_discarded(repo, did, tmp_path):
+    git(repo, "worktree", "add", "-q", "-b", "linked", str(tmp_path / "linked"))
+    session.set_trust(tmp_path / "linked", True)
+    srv = serve(worker("echo x > new.txt"))
+    try:
+        _, name, folder = started(tmp_path / "linked", "--check", "test -e new.txt", "a goal")
+        git(repo, "worktree", "remove", str(tmp_path / "linked"))
+        assert run(repo, "--discard", name).returncode == 0 and not os.path.exists(folder)
+    finally:
+        srv.close()
+
+
+def test_what_cannot_be_merged_later_is_refused_at_the_start(repo):
+    hook = repo / ".git" / "hooks" / "post-checkout"
+    hook.parent.mkdir(exist_ok=True)
+    hook.write_text("#!/bin/sh\nexit 1\n")
+    hook.chmod(0o755)
+    got = run(repo, "--worktree", "--check", "false", "a goal")
+    assert got.returncode == 2 and "hook" in got.stderr
+    hook.unlink()
+    git(repo, "checkout", "-q", "--detach")
+    got = run(repo, "--worktree", "--check", "false", "a goal")
+    assert got.returncode == 2 and "needs a branch" in got.stderr
+    assert len(git(repo, "worktree", "list").splitlines()) == 1 and "loop-" not in git(repo, "branch")
+
+
+def test_a_content_filter_is_no_change(repo):
+    git(repo, "config", "filter.up.clean", "tr a-z A-Z")
+    git(repo, "config", "filter.up.smudge", "tr A-Z a-z")
+    (repo / ".gitattributes").write_text("*.dat filter=up\n")
+    (repo / "x.dat").write_text("abc\n")
+    git(repo, "add", ".")
+    git(repo, "commit", "-qm", "filtered")
+    got = run(repo, "--worktree", "--check", "true", "a goal")
+    assert "had nothing to do" in got.stdout and "Changed there" not in got.stdout
+    assert len(git(repo, "worktree", "list").splitlines()) == 1

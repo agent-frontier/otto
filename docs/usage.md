@@ -191,7 +191,9 @@ there, so the check may have to install what it needs. When it ends, it prints t
 | `otto loop --discard ID` | remove its folder and branch, merged or not |
 
 In a session, type `/loop --merge ID` or `/loop --discard ID`. A merge is refused while your folder has uncommitted
-changes to tracked files or is on another branch, and undone when it conflicts; the loop's work stays on its branch.
+changes to tracked files, is on another branch, or has an untracked or ignored file the merge would write over. It is
+undone when it conflicts; the loop's work stays on its branch. Files Git ignores are not merged, and go with the
+folder when you discard it.
 
 The folder separates edits, not permissions: a loop can still reach everything you can.
 
