@@ -171,7 +171,8 @@ def snapshot(root: Path) -> dict[tuple[int, str, str], Any]:
             try:
                 st = path.lstat()
                 if not stat.S_ISDIR(st.st_mode):
-                    seen[1, inside, name] = (st.st_mode, st.st_size, st.st_mtime_ns)
+                    # ctime: cp -p and the like put the old mtime back
+                    seen[1, inside, name] = (st.st_mode, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
                 elif (path / ".git").exists() and path.resolve().is_relative_to(root):
                     todo.append(path.resolve())
                 else:                                # not its time: an ignored file made in it changes that too

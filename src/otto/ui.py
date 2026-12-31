@@ -2728,7 +2728,7 @@ class Interactive:
                 changed = ["Git cannot read this repository as before"]
             if changed:
                 more = f" and {len(changed) - 8} more" if len(changed) > 8 else ""
-                self.say(f"Something changed during the review: {', '.join(changed[:8])}{more}", "warn")
+                self.say(f"Changed or written again during the review: {', '.join(changed[:8])}{more}", "warn")
         if got is None:
             self.say(f"Review stopped; nothing was shared. Its session is {d.name}.", "warn")
             return

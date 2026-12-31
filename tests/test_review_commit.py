@@ -56,7 +56,7 @@ def test_the_reviewer_is_new_and_its_report_is_shared(repo):
         review = next(json.dumps(b) for b in srv.requests if is_review(b))
         assert first in review and "in particular: the locking" in review
         assert "my secret plan" not in review and '"model": "picked-model"' in review
-        assert "a.txt:1 is wrong" in drv.out and "changed during the review" not in drv.out
+        assert "a.txt:1 is wrong" in drv.out and "written again during the review" not in drv.out
         assert drv.app.turns_started == 1                       # shared, not sent: no turn nobody asked for
         drv.turn("fix those")
         told = json.dumps(srv.requests[-1])
@@ -85,7 +85,7 @@ def test_a_reviewer_that_changes_something_is_reported(repo, act):
     try:
         drv.send("/review-commit\r")
         wait_until(lambda: "The model will see the report" in drv.out, what="the report")
-        assert "changed during the review" in drv.out
+        assert "written again during the review" in drv.out
     finally:
         drv.quit()
         srv.close()
@@ -208,6 +208,25 @@ def test_marking_a_file_as_unchanged_is_a_change_of_the_index(repo):
     assert "the index" in workbench.changes(before, workbench.snapshot(repo))
 
 
+def test_a_clean_file_written_again_is_seen(repo):
+    path = repo / "a.txt"
+    os.utime(path, (1, 1))
+    for text in ("TWO\n", "TWO\n"):                              # as long as before, then the same contents
+        before = workbench.snapshot(repo)
+        path.write_text(text)
+        assert workbench.changes(before, workbench.snapshot(repo)) == ["a.txt"]
+        os.utime(path, (1, 1))
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="ctime is the time of creation there")
+def test_a_file_changed_with_its_old_time_put_back_is_seen(repo):
+    path = repo / "a.txt"
+    st, before = path.stat(), workbench.snapshot(repo)
+    path.write_text("TWO\n")
+    os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns))
+    assert workbench.changes(before, workbench.snapshot(repo)) == ["a.txt"]
+
+
 def test_a_clean_file_replaced_by_a_directory_is_seen(repo):
     before = workbench.snapshot(repo)
     (repo / "a.txt").unlink()
@@ -272,7 +291,7 @@ def test_a_review_goes_on_without_the_check_when_the_state_cannot_be_read(repo, 
     try:
         drv.send("/review-commit\r")
         wait_until(lambda: "The model will see the report" in drv.out, what="the report")
-        assert "no luck" in drv.out and "changed during the review" not in drv.out
+        assert "no luck" in drv.out and "written again during the review" not in drv.out
     finally:
         drv.quit()
         srv.close()
@@ -284,7 +303,7 @@ def test_uncommitted_work_left_alone_is_not_reported_and_a_missing_verdict_is(re
     try:
         drv.send("/review-commit\r")
         wait_until(lambda: "The model will see the report" in drv.out, what="the report")
-        assert "changed during the review" not in drv.out and "does not end in a verdict" in drv.out
+        assert "written again during the review" not in drv.out and "does not end in a verdict" in drv.out
     finally:
         drv.quit()
         srv.close()
@@ -300,7 +319,7 @@ def test_a_review_cut_short_by_a_limit_is_not_a_report(repo, monkeypatch):
     try:
         drv.send("/review-commit\r")
         wait_until(lambda: "The review did not finish" in drv.out, what="the refusal")
-        assert "changed during the review: a.txt" in " ".join(drv.out.split())
+        assert "written again during the review: a.txt" in " ".join(drv.out.split())
         assert "stopped_max_turns" in drv.out and "The model will see" not in drv.out
     finally:
         drv.quit()
@@ -386,7 +405,7 @@ def test_esc_stops_the_review_and_the_command_it_runs(repo, tmp_path, isolated_h
         wait_until(lambda: pid.exists() and pid.read_text().strip(), what="the reviewer's command")
         term.send("\x1b")
         term.wait_for("Review stopped")
-        assert "changed during the review" in term.raw
+        assert "written again during the review" in term.raw
 
         def gone():
             try:

@@ -137,11 +137,10 @@ Otto session with the same model and connection and none of this conversation, a
 
 The report should end in PASS or CHANGES-REQUESTED; Otto says so when it does not. It is shown in the terminal, and the
 model you are talking to sees it with your next message, so "fix those" works. Esc stops the review. It is a model run
-of its own and costs as one. The reviewer is told not to change anything, but nothing prevents it; Otto names
-the branches, tags, stashes and files that were changed or written again meanwhile, also in submodules and nested repositories and
-when the review was stopped. Ignored files, and files in a submodule that is not set up,
-are not checked.
-The command is in the terminal interface only.
+of its own and costs as one. The reviewer is told not to change anything, but nothing prevents it. Otto names the
+branches, tags, stashes and files that were changed or written again meanwhile, also in submodules and nested
+repositories and when the review was stopped. Ignored files, and files in a submodule that is not set up, are not
+checked. The command is in the terminal interface only.
 
 A word after `/` that is no command is not sent to the model: Otto says so and offers the closest one.
 
