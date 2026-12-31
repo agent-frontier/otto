@@ -8,6 +8,7 @@ import os
 import re
 import shlex
 import shutil
+import stat
 import subprocess
 import sys
 import threading
@@ -74,18 +75,23 @@ def all_records(trash: bool = False) -> list[dict]:
             if p.is_dir() and not p.is_symlink() and (p / "session.json").is_file()]
 
 
-def run(cwd: Path, args: list[str], timeout: int = 20) -> str:
+def run(cwd: Path, args: list[str], timeout: int = 20, exact: bool = False) -> str:
+    """The output of a command; *exact*: all of it, unchanged, so that any file name in it is usable as a path."""
+    # bytes when exact: text mode would also turn a carriage return in a name into a newline
+    text: dict[str, Any] = {} if exact else {"encoding": "utf-8", "errors": "replace"}
     try:
-        result = subprocess.run(args, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True,
-                                encoding="utf-8", errors="replace", timeout=timeout,
+        result = subprocess.run(args, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout, **text,
                                 env={**{k: v for k, v in os.environ.items() if not k.startswith("GIT_")},
                                      "GIT_LITERAL_PATHSPECS": "1", "GIT_TERMINAL_PROMPT": "0"})
     except subprocess.TimeoutExpired:
         raise WorkbenchError("The operation timed out. Check the terminal before trying it again.", 409) from None
     except OSError:
         raise WorkbenchError(f"Could not start {args[0]}. Is it installed?", 409) from None
-    require(result.returncode == 0, (result.stderr or result.stdout or "The operation failed.")[-4000:], 409)
-    return result.stdout[:1_000_000]
+    problem = result.stderr or result.stdout or "The operation failed."
+    if isinstance(problem, bytes):
+        problem = problem.decode("utf-8", "replace")
+    require(result.returncode == 0, problem[-4000:], 409)
+    return result.stdout.decode("utf-8", "surrogateescape") if exact else result.stdout[:1_000_000]
 
 
 GIT = [*session.GIT, "-c", "credential.interactive=false"]
@@ -122,12 +128,69 @@ def no_filters(names: list[str]) -> list[str]:
             for arg in ("-c", f"filter.{name}.{var}={value}")]
 
 
-def read_git(cwd: Path, *args: str, timeout: int = 20, names: list[str] | None = None) -> str:
+def read_git(cwd: Path, *args: str, timeout: int = 20, names: list[str] | None = None,
+             exact: bool = False) -> str:
     """Git that only reads, for what the panels show by themselves (opening, switching, refreshing): no command the
     repository's config names is run. Content filters are turned off, so a file one of them would have to convert
     may look changed; git_status() marks such files as not checked rather than guess."""
     names = filters(cwd) if names is None else names
-    return run(cwd, [*GIT, *READ_ONLY, *no_filters(names), *args], timeout)
+    return run(cwd, [*GIT, *READ_ONLY, *no_filters(names), *args], timeout, exact)
+
+
+def snapshot(root: Path) -> dict[tuple[int, str, str], Any]:
+    """What a process told to change nothing could have changed: HEAD, branches, tags, stashes, the index and
+    files that are not ignored, here and in every repository inside; compare two with changes(). Every file by size
+    and time, not those diff or status list: which these are depends on filters, settings and how fresh the index is,
+    and a modified file is listed the same after its contents were lost."""
+    root = root.resolve()
+    seen: dict[tuple[int, str, str], Any] = {}
+    todo, visited = [root], set()
+    while todo:
+        repo = todo.pop()
+        if repo in visited:
+            continue
+        visited.add(repo)
+        inside = "" if repo == root else f"{repo.relative_to(root)}/"
+
+        def read(*args: str) -> str:
+            return read_git(repo, *args, exact=True)
+        try:
+            head = read("rev-parse", "--verify", "--quiet", "HEAD")
+        except WorkbenchError:
+            head = ""                                            # no commit yet
+        index = read("ls-files", "--stage", "-v", "-z")                 # -v: marked as unchanged, too
+        seen[0, inside, "HEAD"] = (head, read("branch", "--show-current"))
+        seen[0, inside, "branches or tags"] = read("for-each-ref", "refs/heads", "refs/tags")
+        # the ref is only the newest; the list is empty when its reflog has expired
+        seen[0, inside, "stashes"] = (read("for-each-ref", "refs/stash"), read("stash", "list", "--format=%H"))
+        seen[0, inside, "the index"] = index
+        names = [e.partition("\t")[2] for e in index.split("\0")]
+        names += read("ls-files", "--others", "--exclude-standard", "-z").split("\0")
+        for name in set(filter(None, names)):
+            path = repo / name
+            try:
+                st = path.lstat()
+                if not stat.S_ISDIR(st.st_mode):
+                    # ctime: cp -p and the like put the old mtime back
+                    seen[1, inside, name] = (st.st_mode, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+                elif (path / ".git").exists() and path.resolve().is_relative_to(root):
+                    todo.append(path.resolve())
+                else:                                # not its time: an ignored file made in it changes that too
+                    seen[1, inside, name] = st.st_mode
+            except OSError:
+                seen[1, inside, name] = None
+    return seen
+
+
+def changes(before: dict[tuple[int, str, str], Any], after: dict[tuple[int, str, str], Any]) -> list[str]:
+    """What differs between two snapshots, to show a person: branches and the like first, then files."""
+    out = []
+    for key in sorted({**before, **after}):
+        if before.get(key, "") != after.get(key, ""):
+            kind, inside, name = key
+            text = inside + name if kind else name + (f" in {inside}" if inside else "")
+            out.append("".join(c if c.isprintable() else "?" for c in text))
+    return out
 
 
 def in_related_worktree(cwd: Path, path: Path) -> bool:

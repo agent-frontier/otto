@@ -930,6 +930,9 @@ class InputArea:
     def _suggest(self, before: str) -> list[tuple[str, str, str]]:
         if before.startswith("/") and " " not in before and "\n" not in before:
             starts = [c for c in self.commands if c.startswith(before)]
+            if len(before) > 1:       # a name comes before longer ones it begins: /rev + Enter is not /review-commit
+                at = {c: i for i, c in enumerate(starts)}
+                starts.sort(key=lambda c: (max(at[p] for p in at if c.startswith(p)), len(c)))
             inside = [c for c in self.commands if before[1:] and before[1:] in c[1:] and c not in starts]
             return [(c, c, self.commands[c]) for c in starts + inside]
         word = before.split()[-1] if before and not before[-1].isspace() else ""

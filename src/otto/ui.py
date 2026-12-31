@@ -53,6 +53,7 @@ COMMAND_GROUPS = [
     ("Conversation", {
         "/diff": "file changes since your last message (/diff all: since the first; /diff PATH: one file)",
         "/undo": "put the files back as they were before your last message",
+        "/review-commit": "have a new session review a commit (/review-commit [COMMIT] [what to look at])",
         "/copy": "copy the model's last reply (/copy 2: the one before it; /copy code: a code block in it)",
         "/fork": "copy this conversation into a new session and go on there (also /branch)",
         "/context": "open the model's editable transcript in $EDITOR",
@@ -98,6 +99,16 @@ TAIL_LINES = 4                                         # of a running command's 
 WAIT_NOTE_S = 5.0                                      # seconds without a byte back before "Waiting for …"
 MCP_TIMEOUT_S = 30.0                                   # for a server to list its tools when /mcp asks
 PERMISSION_KEYS = ("project_instructions",)
+# what reaches the same model the same way, for a session started on this one's behalf (/review-commit)
+CONNECTION_KEYS = ("provider", "api_base", "api_key_env", "auth", "gateway", "connection_id", "model",
+                   "reasoning_effort", "context_window", "max_output_tokens", "request_extra", "service_tier",
+                   "model_defaults")
+REVIEW_TASK = """Review commit {sha} (`{show}`) as a careful reviewer who did not write it: bugs, \
+missed cases, missing tests, and anything that does not do what it seems to mean, most important first, each with \
+the file and line.
+
+The working tree may hold later changes: `git show {sha}:PATH` is a file as the commit has it. Do not change any \
+file, commit, or move a branch. End with PASS or CHANGES-REQUESTED alone on the last line."""
 DIFF_LINES = 400                                       # of /diff before it says how to narrow it
 REPLAY_STEPS = 40                                      # of a resumed session drawn at first (ctrl+o: all of them)
 IRREGULAR = {
@@ -1906,7 +1917,11 @@ class Interactive:
         self.renderer.shell(command, rc, output)
         if not share:
             return
-        shared = f"I ran this command myself:\n$ {command}\n{output.rstrip()}\n[exit {rc}]"
+        self.share(f"I ran this command myself:\n$ {command}\n{output.rstrip()}\n[exit {rc}]",
+                   " (!! runs without sharing)")
+
+    def share(self, shared: str, hint: str = "", what: str = "this output") -> None:
+        """Give the model something to read without asking it for a turn."""
         if self.busy:
             self.agent.queue_message(shared)
         else:
@@ -1914,10 +1929,10 @@ class Interactive:
                 self.agent.add_user_context(shared)
             except SessionBusy:
                 self.renderer.notice("The model is working on this session in another Otto window or terminal; "
-                                     "this output was not shared.", "warn")
+                                     f"{what} was not shared.", "warn")
                 return
         later = "at its next step" if self.busy else "with your next message"
-        self.renderer.info(Text(f"The model will see this output {later} (!! runs without sharing).", style="dim"))
+        self.renderer.info(Text(f"The model will see {what} {later}{hint}.", style="dim"))
 
     def run_watched(self, command: str, label: str, limit: int = 40000) -> tuple[int, str] | None:
         """Run a shell command with a line saying so: (exit code, output), or None when the person stopped it."""
@@ -2458,7 +2473,7 @@ class Interactive:
         self.renderer.info(grid)
 
     def command(self, text: str) -> str | None:
-        cmd, _, arg = text.partition(" ")
+        cmd, arg = (text.split(None, 1) + ["", ""])[:2]          # what follows may start on a new line
         arg = arg.strip()
         if cmd == "/quit":
             return "quit"
@@ -2619,6 +2634,8 @@ class Interactive:
             self.renderer.info(grid if found else Text("No skills: `otto skills` says where they go.", style="dim"))
         elif cmd == "/update":
             return self.update()
+        elif cmd == "/review-commit":
+            self.review_commit(arg)
         elif cmd == "/new":
             self.open(session.create(self.cwd, interactive=True, overrides={**self.overrides, **self.permissions()}))
             self.forget_inputs()
@@ -2665,6 +2682,71 @@ class Interactive:
     def permissions(self) -> dict[str, Any]:
         """The boundary this session runs in, for a session that takes its place (/new, a new sign-in)."""
         return {k: self.agent.cfg.get(k) for k in PERMISSION_KEYS if k in self.agent.cfg}
+
+    def review_commit(self, arg: str) -> None:
+        """A review by a session that has seen nothing of this conversation: a process of its own (`otto -p`), on
+        the same model and connection. Its report is shown here and shared with the model, as `!command` is."""
+        from otto.workbench import WorkbenchError, changes, read_git, snapshot
+        root = session.git_root(self.cwd) or self.cwd
+        ref, focus = (arg.split(None, 1) + ["", ""])[:2]
+        ref = ref or "HEAD"
+        try:
+            sha = read_git(self.cwd, "rev-parse", "--verify", "--quiet", "--end-of-options", ref + "^{commit}").strip()
+            merge = len(read_git(self.cwd, "rev-list", "--parents", "-n", "1", sha).split()) > 2
+        except WorkbenchError:
+            self.say(f"No commit {ref} here. /review-commit [COMMIT] [what to look at]; without a commit, HEAD.", "err")
+            return
+        problem = session.credentials_problem(self.agent.cfg)
+        if problem:
+            self.say(problem, "err")
+            return
+        same = {k: self.agent.cfg[k] for k in CONNECTION_KEYS if k in self.agent.cfg}
+        before = None
+        try:
+            before = snapshot(root)
+        except (WorkbenchError, OSError) as exc:
+            self.say(f"Otto will not be able to tell whether this review changes anything: {exc}", "warn")
+        d = session.create(self.cwd, interactive=False, overrides={**same, **self.permissions()})
+        session.set_title(d, f"Review of {sha[:10]}")
+        # `git show` prints no diff for a clean merge, which would read as an empty change
+        task = REVIEW_TASK.format(sha=sha, show=f"git diff {sha}^1 {sha}" if merge else f"git show {sha}")
+        if focus.strip():
+            task += f"\n\nLook at this in particular: {focus.strip()}"
+        (d / "review-task.md").write_text(session.context_block(self.cwd, project=self.trusted()) + task + "\n",
+                                          encoding="utf-8")
+        report = d / "review.md"
+        # -P: a file of the project's must not be imported as a module; the bundled CLI is no Python and takes no -P
+        otto = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, "-P", "-m", "otto"]
+        # exec: Esc then reaches Otto itself, which stops the command its model is running
+        line = (f"exec {shlex.join([*otto, '--resume', d.name, '-p', '-'])} "
+                f"< {shlex.quote(str(d / 'review-task.md'))} > {shlex.quote(str(report))}")
+        got = self.run_watched(line, f"Reviewing {sha[:10]} in a new session")
+        if before is not None:            # it was told not to, which is no guarantee; said however the review ended
+            try:
+                changed = changes(before, snapshot(root))
+            except (WorkbenchError, OSError):
+                changed = ["Git cannot read this repository as before"]
+            if changed:
+                more = f" and {len(changed) - 8} more" if len(changed) > 8 else ""
+                self.say(f"Changed or written again during the review: {', '.join(changed[:8])}{more}", "warn")
+        if got is None:
+            self.say(f"Review stopped; nothing was shared. Its session is {d.name}.", "warn")
+            return
+        rc, activity = got
+        text = report.read_text(encoding="utf-8", errors="replace").strip() if report.exists() else ""
+        # a turn or cost limit and a refusal exit 0 too, with the reason where the report would be
+        status = str(session.info(d).get("meta", {}).get("status"))
+        if rc or not text or status != "idle":
+            self.say("\n".join(activity.strip().splitlines()[-12:]), "dim")
+            self.say(f"The review did not finish (exit {rc}, {status}); nothing was shared. "
+                     f"Its session is {d.name}.", "err")
+            return
+        self.renderer.info(Md(text, self.renderer.syntax))
+        self.say(f"Commit {sha[:10]}, reviewed by session {d.name} (otto --resume {d.name}).", "dim")
+        if text.splitlines()[-1].strip(" *`.") not in ("PASS", "CHANGES-REQUESTED"):
+            self.say("The report does not end in a verdict; do not take it for a PASS.", "warn")
+        self.share(f"I had a separate session, which has not seen this conversation, review commit {sha}. "
+                   f"Its report:\n\n{text}", what="the report")
 
     def update(self) -> str | None:
         """Update Otto as `otto update` does. When that changed the installation, leave so that the new one can take

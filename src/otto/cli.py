@@ -7,9 +7,11 @@ import json
 import os
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from collections import Counter
 from pathlib import Path
@@ -571,6 +573,19 @@ def ask_trust(cwd: Path) -> bool | None:
         return None
     session.set_trust(cwd, pick == 0)
     return pick == 0
+
+
+@contextlib.contextmanager
+def sigterm_interrupts() -> Any:
+    """SIGTERM ends a headless run as Ctrl-C does: otherwise the command its model is running would outlive it."""
+    if threading.current_thread() is not threading.main_thread():      # only there can a handler be set
+        yield
+        return
+    previous = signal.signal(signal.SIGTERM, signal.default_int_handler)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGTERM, previous)
 
 
 def run_print(task: str, cwd: Path, overrides: dict[str, Any], as_json: bool = False, *, cont: bool = False,
@@ -1471,7 +1486,8 @@ def main(argv: list[str] | None = None) -> int:
                   f"The reasoning effort of {probe.get('model')} cannot be set.", file=sys.stderr)
             return 2
     if args.task is not None:
-        return run_print(args.task, cwd, overrides, args.json, cont=args.cont, resume=args.resume)
+        with sigterm_interrupts():
+            return run_print(args.task, cwd, overrides, args.json, cont=args.cont, resume=args.resume)
     return run_interactive(cwd, args, overrides)
 
 if __name__ == "__main__":
