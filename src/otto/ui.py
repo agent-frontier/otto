@@ -53,6 +53,7 @@ COMMAND_GROUPS = [
     ("Conversation", {
         "/diff": "file changes since your last message (/diff all: since the first; /diff PATH: one file)",
         "/undo": "put the files back as they were before your last message",
+        "/loop": "try a goal in new sessions until a command succeeds (/loop --check 'make test' GOAL)",
         "/review-commit": "have a new session review a commit (/review-commit [COMMIT] [what to look at])",
         "/copy": "copy the model's last reply (/copy 2: the one before it; /copy code: a code block in it)",
         "/fork": "copy this conversation into a new session and go on there (also /branch)",
@@ -2634,6 +2635,8 @@ class Interactive:
             self.renderer.info(grid if found else Text("No skills: `otto skills` says where they go.", style="dim"))
         elif cmd == "/update":
             return self.update()
+        elif cmd == "/loop":
+            self.wiggum(arg)
         elif cmd == "/review-commit":
             self.review_commit(arg)
         elif cmd == "/new":
@@ -2747,6 +2750,28 @@ class Interactive:
             self.say("The report does not end in a verdict; do not take it for a PASS.", "warn")
         self.share(f"I had a separate session, which has not seen this conversation, review commit {sha}. "
                    f"Its report:\n\n{text}", what="the report")
+
+    def wiggum(self, arg: str) -> None:
+        """`otto loop` on this session's model and connection, in a process of its own. How it ended is shown here
+        and shared with the model, as `!command` is."""
+        from otto import loop
+        options, goal = loop.split_line(arg)
+        if not options or not (goal or any(o.startswith("--resume=") for o in options)):
+            self.say("/loop --check 'COMMAND' [--review] [--max N] GOAL: new sessions work on GOAL, one after another, "
+                     "until COMMAND succeeds. /loop --resume ID goes on with an earlier one.", "err")
+            return
+        report = self.dir / "loop-report.txt"
+        otto = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, "-P", "-m", "otto"]
+        line = shlex.join([*otto, "loop", f"--like={self.dir.name}", *options, *(["--", goal] if goal else [])])
+        got = self.run_watched(f"exec {line} > {shlex.quote(str(report))}", "Looping in new sessions")
+        text = report.read_text(encoding="utf-8", errors="replace").strip() if report.exists() else ""
+        if got is not None and not text:               # it did not start: the reason is on stderr
+            self.say("\n".join(got[1].strip().splitlines()[-12:]) or f"The loop failed (exit {got[0]}).", "err")
+            return
+        self.say(text or "Loop stopped.", "warn" if got is None or got[0] else "ok")
+        if text:
+            self.share("I ran a loop of separate sessions in this folder, which have not seen this conversation, on "
+                       f"this goal:\n\n{goal or '(resumed)'}\n\nHow it ended:\n\n{text}", what="how it ended")
 
     def update(self) -> str | None:
         """Update Otto as `otto update` does. When that changed the installation, leave so that the new one can take
