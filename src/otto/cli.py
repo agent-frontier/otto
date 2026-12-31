@@ -658,7 +658,7 @@ def cmd_loop(args: argparse.Namespace) -> int:
     goal = sys.stdin.read() if args.goal == "-" else args.goal
     with sigterm_interrupts():
         return loop.main(Path.cwd(), goal=goal, check=args.check, review=args.review, most=args.max,
-                         resume=args.loop_resume, overrides=overrides, like=args.like)
+                         resume=args.loop_resume, overrides=overrides, like=args.like, minutes=args.check_timeout)
 
 
 VALUE_OPTIONS = {"-p", "--print", "--model", "--effort", "--provider", "--api-base", "--api-key-env"}
@@ -1462,6 +1462,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--check", default="", metavar="COMMAND", help="done when this shell command exits 0")
     p.add_argument("--review", action="store_true", help="done only when a separate session accepts the result")
     p.add_argument("--max", type=int, default=5, metavar="N", help="attempts at most (default 5)")
+    p.add_argument("--check-timeout", type=float, metavar="MINUTES", help="a check fails after this long (default 30)")
     p.add_argument("--resume", dest="loop_resume", metavar="ID", help="go on with an earlier loop")
     # as before the word `loop`; SUPPRESS keeps what was given there
     p.add_argument("--model", dest="session_model", default=argparse.SUPPRESS, help="model for its sessions")

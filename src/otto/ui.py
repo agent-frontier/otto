@@ -1935,7 +1935,8 @@ class Interactive:
         later = "at its next step" if self.busy else "with your next message"
         self.renderer.info(Text(f"The model will see {what} {later}{hint}.", style="dim"))
 
-    def run_watched(self, command: str, label: str, limit: int = 40000) -> tuple[int, str] | None:
+    def run_watched(self, command: str, label: str, limit: int = 40000,
+                    grace: float = 2) -> tuple[int, str] | None:
         """Run a shell command with a line saying so: (exit code, output), or None when the person stopped it."""
         procs: list[Any] = []
         try:
@@ -1950,7 +1951,7 @@ class Interactive:
             if done:
                 return got
             if procs:
-                inputs.stop_shell(procs[0])
+                inputs.stop_shell(procs[0], grace)
         except KeyboardInterrupt:
             pass
         return None
@@ -2755,7 +2756,11 @@ class Interactive:
         """`otto loop` on this session's model and connection, in a process of its own. How it ended is shown here
         and shared with the model, as `!command` is."""
         from otto import loop
-        options, goal = loop.split_line(arg)
+        try:
+            options, goal = loop.split_line(arg)
+        except ValueError as exc:
+            self.say(str(exc), "err")
+            return
         if not options or not (goal or any(o.startswith("--resume=") for o in options)):
             self.say("/loop --check 'COMMAND' [--review] [--max N] GOAL: new sessions work on GOAL, one after another, "
                      "until COMMAND succeeds. /loop --resume ID goes on with an earlier one.", "err")
@@ -2763,7 +2768,8 @@ class Interactive:
         report = self.dir / "loop-report.txt"
         otto = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, "-P", "-m", "otto"]
         line = shlex.join([*otto, "loop", f"--like={self.dir.name}", *options, *(["--", goal] if goal else [])])
-        got = self.run_watched(f"exec {line} > {shlex.quote(str(report))}", "Looping in new sessions")
+        got = self.run_watched(f"exec {line} > {shlex.quote(str(report))}", "Looping in new sessions",
+                               grace=10)               # it first stops its own check, which may take a while to end
         text = report.read_text(encoding="utf-8", errors="replace").strip() if report.exists() else ""
         if got is not None and not text:               # it did not start: the reason is on stderr
             self.say("\n".join(got[1].strip().splitlines()[-12:]) or f"The loop failed (exit {got[0]}).", "err")

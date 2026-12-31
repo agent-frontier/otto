@@ -151,7 +151,7 @@ A turn longer than 30 seconds rings the terminal bell when it ends; set `"notify
 ### A loop of fresh sessions
 
 A [Wiggum loop](wiggum.md) gives one goal to one new session after another, in the same folder, until a command you
-choose succeeds. In a session:
+choose succeeds. In a session, options go before the goal:
 
 ```
 /loop --check 'make test' fix the failing date tests
@@ -165,11 +165,13 @@ Or from a shell, where the goal is quoted: `otto loop --check 'make test' 'fix t
 | `--check 'COMMAND'` | it is done when this exits 0; its output goes to the next attempt when it does not |
 | `--review` | a separate session must also accept the result; what it finds goes to the next attempt |
 | `--max N` | attempts at most, 5 by default |
-| `--resume ID` | go on with an earlier loop, for up to `--max` attempts more |
+| `--check-timeout MINUTES` | a check that takes longer, or leaves something running, has failed; 30 by default |
+| `--resume ID` | go on with an earlier loop, on the same model, for up to `--max` attempts more |
 
 A loop needs `--check`, `--review` or both: the model saying it is done does not end one. Each attempt sees the goal,
 the last check or review, and a notes file the attempts keep for each other, but no earlier conversation. The loop also
-stops when two attempts in a row change no file (in a Git repository), when a session fails, and on Esc or Ctrl-C.
+stops when two attempts in a row change no file, when a session fails, and on Esc or Ctrl-C. Outside a Git repository it
+cannot tell whether an attempt, or a reviewer, changed anything.
 
 Every attempt and review is a paid model run with your permissions, in your working folder. Commit first, so that you
 can see and undo what a loop did. Loops are kept in `~/.otto/loops/`, and their sessions are ordinary ones.

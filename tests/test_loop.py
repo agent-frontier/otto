@@ -194,9 +194,123 @@ def test_the_slash_command_uses_this_session_and_tells_it_the_result(repo):
 @pytest.mark.parametrize("line, options, goal", [
     ("--check 'make test' it's broken", ["--check=make test"], "it's broken"),
     ('--max 3 --check="a \'b\'" --review go', ["--max=3", "--check=a 'b'", "--review"], "go"),
-    ("--reviewer goal", [], "--reviewer goal"),
     ("--review", ["--review"], ""),
     ("a goal --max 3", [], "a goal --max 3"),
+    (r"""--check "test \"$(cat a)\" = ok" go""", ['--check=test "$(cat a)" = ok'], "go"),
+    (r"""--check 'echo it'\''s; false' go""", ["--check=echo it's; false"], "go"),
 ])
 def test_the_line_is_split_into_options_and_the_goal_as_typed(line, options, goal):
     assert loop.split_line(line) == (options, goal)
+
+
+@pytest.mark.parametrize("line", ["--reviewer goal", "--model x goal", "--check 'make test goal", "--check"])
+def test_an_option_that_cannot_be_read_is_not_taken_for_the_goal(line):
+    with pytest.raises(ValueError):
+        loop.split_line(line)
+
+
+def attempts(srv):
+    return [t for t in first_requests(srv) if "did not do the work" not in t]
+
+
+def reviews(srv):
+    return [t for t in first_requests(srv) if "did not do the work" in t]
+
+
+def test_a_check_that_leaves_something_running_fails_in_time(repo):
+    srv = serve(worker("echo x >> count.txt"))
+    try:
+        t0 = time.time()
+        got = run(repo, "--check", "echo started; sleep 50 & true", "--check-timeout", "0.01", "--max", "1", "a goal")
+        assert got.returncode == 1 and "left something running" in got.stdout and time.time() - t0 < 30
+        assert "started" in attempts(srv)[0]
+    finally:
+        srv.close()
+
+
+def test_findings_outlive_a_passing_check_and_a_resume(repo):
+    srv = serve(reviewed(["count.txt:1 is wrong\n\nCHANGES-REQUESTED", "PASS"]))
+    try:
+        got = run(repo, "--check", "test -s count.txt", "--review", "--max", "1", "--model", "picked-model", "a goal")
+        assert got.returncode == 1 and "count.txt:1 is wrong" in got.stdout
+        assert "test -s count.txt" in reviews(srv)[0]
+        got = run(repo, "--resume", got.stdout.split("otto loop --resume ")[1].split()[0])
+        assert got.returncode == 0 and "count.txt:1 is wrong" in attempts(srv)[1]
+        assert {b["model"] for b in srv.requests} == {"picked-model"}
+    finally:
+        srv.close()
+
+
+def test_a_loop_stopped_before_any_session_keeps_its_model(repo, tmp_path):
+    srv = serve(worker("echo x >> count.txt"))
+    args = [sys.executable, "-m", "otto", "loop", "--model", "picked-model", "--check",
+            f"test -s count.txt && exit; echo $$ > {tmp_path}/pid; trap '' TERM; sleep 30; sleep 30", "a goal"]
+    proc = subprocess.Popen(args, cwd=repo, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    try:
+        wait_until(lambda: (tmp_path / "pid").exists() and (tmp_path / "pid").read_text().strip(), what="the check")
+        proc.send_signal(signal.SIGTERM)
+        out, _ = proc.communicate(timeout=20)
+        assert proc.returncode == 130 and not srv.requests
+        with pytest.raises(ProcessLookupError):
+            os.kill(int((tmp_path / "pid").read_text()), 0)
+        session.save_setting("model", "another-model")
+        (repo / "count.txt").unlink(missing_ok=True)
+        name = out.split("otto loop --resume ")[1].split()[0]
+        state = json.loads((loop.folder() / name / "loop.json").read_text())
+        state["check"] = "test -s count.txt"
+        (loop.folder() / name / "loop.json").write_text(json.dumps(state))
+        assert run(repo, "--resume", name).returncode == 0
+        assert {b["model"] for b in srv.requests} == {"picked-model"}
+        assert run(repo, "--provider", "anthropic", "--resume", name).returncode == 2
+    finally:
+        proc.kill()
+        srv.close()
+
+
+def test_the_reviewer_gets_the_goal_the_worker_got_and_what_was_there_before(repo, isolated_home):
+    folder = session.auth.home() / "commands"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "port.md").write_text("Port the thing called $ARGUMENTS")
+    (repo / "a.txt").write_text("my own edit\n")
+    srv = serve(reviewed(["PASS"]))
+    try:
+        got = run(repo, "--review", "/port foo")
+        assert got.returncode == 0 and "uncommitted work" in got.stderr
+        assert "Port the thing called foo" in attempts(srv)[0] and "Port the thing called foo" in reviews(srv)[0]
+        assert "not its work" in reviews(srv)[0] and "a.txt" in reviews(srv)[0]
+    finally:
+        srv.close()
+
+
+def test_a_review_cut_short_is_no_verdict(repo, monkeypatch, capsys):
+    from otto import cli
+    create = session.create
+    monkeypatch.setattr(session, "create", lambda cwd, *, interactive, overrides=None, **more: create(
+        cwd, interactive=interactive, overrides={**(overrides or {}), "max_turns": 1}, **more))
+    monkeypatch.chdir(repo)
+    monkeypatch.setattr(sys, "argv", ["otto", "loop", "--review", "a goal"])
+    before = signal.getsignal(signal.SIGTERM)
+    srv = serve(lambda body: [call("bash", len(srv.requests), command="echo x >> count.txt")])
+    try:
+        try:
+            rc = cli.main()
+        except SystemExit as exc:
+            rc = exc.code
+        got = capsys.readouterr()
+        assert rc == 1 and "the review could not finish (stopped_max_turns)" in got.out
+        assert "attempt 1 was cut short" in got.err and len(srv.requests) == 2
+    finally:
+        signal.signal(signal.SIGTERM, before)
+        srv.close()
+
+
+def test_outside_git_it_says_what_it_cannot_tell(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    work = tmp_path / "plain"
+    work.mkdir()
+    srv = serve(worker("echo x >> count.txt"))
+    try:
+        got = run(work, "--check", "test -s count.txt", "a goal")
+        assert got.returncode == 0 and "will go unnoticed" in got.stderr
+    finally:
+        srv.close()

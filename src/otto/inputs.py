@@ -283,11 +283,11 @@ def shown_so_far(chunks: list[bytes], limit: int = 200_000) -> str:
     return "\n".join(line.rstrip("\r").rsplit("\r", 1)[-1] for line in text.split("\n"))
 
 
-def stop_shell(proc: Any) -> None:
+def stop_shell(proc: Any, grace: float = 2) -> None:
     import signal
     try:
         os.killpg(proc.pid, signal.SIGTERM)
-        proc.wait(2)
+        proc.wait(grace)
     except (OSError, subprocess.TimeoutExpired):
         try:
             os.killpg(proc.pid, signal.SIGKILL)

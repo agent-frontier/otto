@@ -4,8 +4,12 @@ said, and nothing of their conversations. How to work is the model's choice; whe
 from __future__ import annotations
 
 import json
+import os
 import re
+import shlex
+import signal
 import sys
+import threading
 import time
 import uuid
 from pathlib import Path
@@ -16,7 +20,7 @@ from otto.runtime import auth
 
 ATTEMPTS = 5
 STALLED = 2                                            # attempts in a row that changed no file
-QUOTED = r"'[^']*'|\"[^\"]*\""
+CHECK_MINUTES = 30
 EVIDENCE = 12_000                                      # characters of a check's output the next attempt is given
 ATTEMPT = """{goal}
 
@@ -31,8 +35,8 @@ one could not see from the files: what was tried and failed, what is left. If th
 one well is a good attempt.
 {evidence}"""
 REVIEW = """Another session worked on the goal below in this folder. Judge, as a careful reviewer who did not do the \
-work, whether the goal is met: look at the files and run what you need. {since}Look also for a check or test that was \
-weakened to pass. Do not change any file, commit, or move a branch. List what is missing or wrong, most important \
+work, whether the goal is met: look at the files and run what you need. {since}{check} \
+Do not change any file, commit, or move a branch. List what is missing or wrong, most important \
 first, each with the file and line. End with PASS or CHANGES-REQUESTED alone on the last line.
 
 The goal:
@@ -44,18 +48,25 @@ def folder() -> Path:
     return auth.home() / "loops"
 
 
+WORD = r"""(?:'[^']*'|"(?:\\.|[^"\\])*"|\\.|[^\s'"\\])+(?=\s|$)"""     # one shell word, quoted parts and all
+
+
 def split_line(line: str) -> tuple[list[str], str]:
     """`/loop --check 'make test' fix what's broken`: the options in front, then the goal as it was typed (no shell
-    quoting there: an apostrophe is an apostrophe)."""
+    quoting there: an apostrophe is an apostrophe). ValueError for an option that cannot be read: part of a check
+    taken for the goal could pass, and end the loop as done."""
     options: list[str] = []
-    while m := re.match(r"\s*(?:(--review)(?=\s|$)|(--(?:max|check|resume))(?:\s+|=)('[^']*'|\"[^\"]*\"|\S+))", line):
-        if m[1]:
-            options.append(m[1])
+    line = line.strip()
+    while line.startswith("--"):
+        if m := re.match(r"--review(?=\s|$)", line):
+            options.append("--review")
+        elif m := re.match(rf"(--(?:max|check-timeout|check|resume))(?:\s+|=)({WORD})", line, re.S):
+            options.append(f"{m[1]}={''.join(shlex.split(m[2]))}")
         else:
-            value = m[3]
-            options.append(f"{m[2]}={value[1:-1] if re.fullmatch(QUOTED, value) else value}")
-        line = line[m.end():]
-    return options, line.strip()
+            raise ValueError(f"Cannot read {line.split()[0]} and what follows it. "
+                             "A command with spaces goes in quotes.")
+        line = line[m.end():].strip()
+    return options, line
 
 
 def same_as(d: Path) -> dict[str, Any]:
@@ -68,6 +79,7 @@ def same_as(d: Path) -> dict[str, Any]:
 class Loop:
     def __init__(self, cwd: Path, d: Path, state: dict[str, Any], overrides: dict[str, Any], console: Any) -> None:
         self.cwd, self.d, self.state, self.overrides, self.console = cwd, d, state, overrides, console
+        self.goal = state["goal"]                      # as the model gets it: run() expands a slash command
 
     def say(self, text: str) -> None:
         from rich.text import Text
@@ -99,31 +111,59 @@ class Loop:
 
     def check(self) -> bool:
         """Run the person's command. What it said is kept for the next attempt when it failed."""
-        command = self.state["check"]
+        command, minutes = self.state["check"], self.state["check_minutes"]
         if not command:
             return True
         self.say(f"checking: {command}")
-        rc, out = inputs.run_shell(command, self.cwd, EVIDENCE)
-        self.state["evidence"] = "" if rc == 0 else f"The check `{command}` exited {rc}:\n\n{out.strip()}"
+        late = threading.Event()
+        timers = []
+
+        def started(proc: Any) -> None:
+            def stop() -> None:                        # the whole group: what it left in the background holds the pipe
+                late.set()
+                for sig in (signal.SIGTERM, signal.SIGKILL):
+                    try:
+                        os.killpg(proc.pid, sig)
+                    except OSError:
+                        return
+                    time.sleep(2)
+            timers.append(threading.Timer(minutes * 60, stop))
+            timers[0].daemon = True
+            timers[0].start()
+
+        try:
+            rc, out = inputs.run_shell(command, self.cwd, EVIDENCE, started=started)
+        finally:
+            for timer in timers:
+                timer.cancel()
+        ended = (f"did not end, or left something running, within {minutes:g} minutes and was stopped" if late.is_set()
+                 else f"exited {rc}")
+        passed = rc == 0 and not late.is_set()
+        self.state["check_output"] = "" if passed else f"The check `{command}` {ended}:\n\n{out.strip()}"
         self.save()
-        self.say("the check passed" if rc == 0 else f"the check failed (exit {rc})")
-        return rc == 0
+        self.say("the check passed" if passed else f"the check {ended}")
+        return passed
 
     def review(self) -> tuple[bool, str | None]:
         """(accepted, why the loop cannot go on)."""
-        base = self.state.get("base")
-        since = f"`git diff {base}` and `git status` show what changed since the start. " if base else ""
+        base, dirty = self.state["base"], self.state["dirty"]
+        since = f"`git diff {base}` and `git status` show what changed since commit {base[:10]}. " if base else ""
+        if dirty:
+            since += ("These had uncommitted changes before that session began, which are not its work and not yours "
+                      f"to reject: {', '.join(dirty)}. ")
+        check = (f"The command `{self.state['check']}` succeeds; look also for a check or test that was weakened to "
+                 "make it.") if self.state["check"] else ""
         before = self.snapshot()
         rc, status, text = self.run_session(f"Loop review: {self.state['goal'][:50]}",
-                                            REVIEW.format(since=since, goal=self.state["goal"]))
-        if rc or status in ("error", "stopped_usage_limit"):
+                                            REVIEW.format(since=since, check=check, goal=self.goal))
+        if rc or status != "done" or not text:         # a limit or a refusal is no verdict
             return False, f"the review could not finish ({status})"
         touched = before is not None and before != self.snapshot()
-        passed = bool(text) and text.splitlines()[-1].strip(" *`.") == "PASS"
-        if passed and not touched:
+        if text.splitlines()[-1].strip(" *`.") == "PASS" and not touched:
+            self.state["findings"] = ""
             return True, None
         why = "The reviewer changed files, so its verdict does not count" if touched else "A reviewer did not accept it"
-        self.state["evidence"] = f"{why}:\n\n{text or '(no report)'}"
+        self.state["findings"] = f"{why} (after attempt {self.state['attempts']}):\n\n{text}"
         self.say(why[0].lower() + why[1:])
         return False, None
 
@@ -131,10 +171,17 @@ class Loop:
         state, idle = self.state, 0
         trusted = self.overrides.get("project_instructions", session.trust(self.cwd)) is True
         from otto import ui
-        goal = usercommands.expand(self.cwd, state["goal"], project=trusted, taken=ui.COMMANDS) or state["goal"]
+        self.goal = usercommands.expand(self.cwd, state["goal"], project=trusted, taken=ui.COMMANDS) or state["goal"]
+        self.say(f"goal: {state['goal']}")             # as it was read, before anything is spent on it
+        if state["dirty"]:
+            self.say("there is uncommitted work here; commit it first to tell it from the loop's")
+        if self.snapshot() is None:
+            self.say("Git cannot read this folder: attempts that change nothing, and a reviewer that changes "
+                     "something, will go unnoticed")
         if state["check"] and self.check():            # also the first attempt's evidence
             if not state["review"]:
-                return 0, "had nothing to do: the check passes already. If the goal is not met, the check cannot tell"
+                return 0, (f"had nothing to do: `{state['check']}` passes already. "
+                           "If the goal is not met, that check cannot tell")
             self.say("it passes before any work, so only the review can tell whether the goal is met")
         last = state["attempts"] + most
         while state["attempts"] < last:
@@ -143,13 +190,16 @@ class Loop:
             self.say(f"attempt {n} of {last}")
             ends = [f"`{state['check']}` exits 0 (it is run after you end)"] if state["check"] else []
             ends += ["a separate session, reviewing the result against the goal, accepts it"] if state["review"] else []
-            text = ATTEMPT.format(goal=goal, n=n, most=last, done=f"It is done when {' and '.join(ends)}.",
+            evidence = "\n\n".join(e for e in (state["check_output"], state["findings"]) if e)
+            text = ATTEMPT.format(goal=self.goal, n=n, most=last, done=f"It is done when {' and '.join(ends)}.",
                                   notes=self.d / "notes.md",
-                                  evidence=f"\n{state['evidence']}\n" if state["evidence"] else "")
+                                  evidence=f"\n{evidence}\n" if evidence else "")
             before = self.snapshot()
             rc, status, _ = self.run_session(f"Loop {n}: {state['goal'][:50]}", text)
-            if rc or status in ("error", "stopped_usage_limit"):
+            if rc or status in ("error", "stopped_usage_limit", "stopped_max_cost", "stopped_refusal"):
                 return 1, f"stopped: attempt {n} could not finish ({status})"
+            if status != "done":                       # out of turns or context: a new session is what helps
+                self.say(f"attempt {n} was cut short ({status})")
             idle = idle + 1 if before is not None and before == self.snapshot() else 0
             if self.check():
                 if not state["review"]:
@@ -166,11 +216,11 @@ class Loop:
 
 
 def main(cwd: Path, *, goal: str, check: str, review: bool, most: int, resume: str | None,
-         overrides: dict[str, Any], like: str | None = None) -> int:
+         overrides: dict[str, Any], like: str | None = None, minutes: float | None = None) -> int:
     from rich.console import Console
     err = sys.stderr
-    if most < 1:
-        print("--max takes a number from 1.", file=err)
+    if most < 1 or (minutes is not None and not 0 < minutes <= 10_000):
+        print("--max takes a number from 1, --check-timeout minutes above 0.", file=err)
         return 2
     if resume:
         d = folder() / resume
@@ -184,7 +234,14 @@ def main(cwd: Path, *, goal: str, check: str, review: bool, most: int, resume: s
                   file=err)
             return 2
         state["check"], state["review"] = check or state["check"], review or state["review"]
-        like = like or next((s for s in reversed(state["sessions"]) if session.find(s)), None)
+        if {"provider", "api_base", "api_key_env"} & set(overrides):
+            print("A resumed loop keeps its connection; only --model and --effort can change.", file=err)
+            return 2
+        settings = state["settings"]
+        if "model" in overrides:                       # the limits saved are those of the model it had
+            settings = {k: v for k, v in settings.items()
+                        if k not in ("context_window", "max_output_tokens", "model_defaults")}
+        overrides = {**settings, **overrides}
     else:
         if not goal.strip() or not (check or review):
             print("A loop needs a goal and something other than the model's word to end on: --check 'COMMAND', "
@@ -193,18 +250,29 @@ def main(cwd: Path, *, goal: str, check: str, review: bool, most: int, resume: s
             return 2
         d = folder() / (time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6])
         state = {"goal": goal.strip(), "check": check, "review": review, "cwd": str(cwd), "attempts": 0,
-                 "evidence": "", "sessions": [], "base": None}
+                 "check_output": "", "findings": "", "sessions": [], "base": None, "dirty": []}
         from otto.workbench import WorkbenchError, read_git
         try:
             state["base"] = read_git(cwd, "rev-parse", "--verify", "--quiet", "HEAD").strip() or None
         except (WorkbenchError, OSError):
             pass
-    source = session.find(like) if like else None
-    overrides = {**(same_as(source) if source else {}), **overrides}
-    problem = session.credentials_problem(session.new_config(cwd, interactive=False, overrides=overrides))
+        try:
+            dirty = [line[3:] for line in read_git(cwd, "status", "--porcelain").splitlines() if line[3:]]
+            state["dirty"] = dirty[:30] + ([f"and {len(dirty) - 30} more"] if len(dirty) > 30 else [])
+        except (WorkbenchError, OSError):
+            pass
+        source = session.find(like) if like else None
+        overrides = {**(same_as(source) if source else {}), **overrides}
+    state["check_minutes"] = minutes or state.get("check_minutes") or CHECK_MINUTES
+    from otto import ui
+    cfg = session.new_config(cwd, interactive=False, overrides=overrides)
+    problem = session.credentials_problem(cfg)
     if problem:
         print(problem, file=err)
         return 2
+    # what it resolved to, for a resume: the defaults may be others by then
+    overrides = {k: cfg[k] for k in (*ui.CONNECTION_KEYS, *ui.PERMISSION_KEYS) if k in cfg}
+    state["settings"] = overrides
     d.mkdir(parents=True, exist_ok=True)
     loop = Loop(cwd, d, state, overrides, Console(stderr=True, highlight=False))
     loop.save()
@@ -219,7 +287,7 @@ def main(cwd: Path, *, goal: str, check: str, review: bool, most: int, resume: s
     if (d / "notes.md").is_file():
         print(f"Notes: {d / 'notes.md'}")
     if rc:
-        if state["evidence"]:
-            print("\n" + state["evidence"])
+        for evidence in filter(None, (state["check_output"], state["findings"])):
+            print("\n" + evidence)
         print(f"\nGo on: otto loop --resume {d.name}")
     return rc
