@@ -123,7 +123,7 @@ class Loop:
             seen = snapshot(root)
         except (WorkbenchError, OSError):              # not a Git repository: a stall cannot be told
             return None
-        logs = []                                      # `otto loop ... 2> log` in the folder: written by the loop itself
+        logs = []                                      # `otto loop ... 2> log` in the folder: its own writing
         for fd in (1, 2):
             with contextlib.suppress(OSError):
                 logs.append(os.fstat(fd))
