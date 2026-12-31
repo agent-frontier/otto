@@ -3,7 +3,9 @@ command the person chose succeeds. Each attempt gets the goal, the notes earlier
 said, and nothing of their conversations. How to work is the model's choice; whether it is done is not."""
 from __future__ import annotations
 
+import contextlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -92,8 +94,12 @@ def another_model(settings: dict[str, Any], model: str) -> dict[str, Any]:
     new = {**settings, "model": model}
     if settings.get("gateway"):
         new.update(session.gateway_route(model, settings["gateway"]))
-    # not the effort: the defaults are from before an --effort or /effort, and model_changes() fits it to the model
-    new.update({k: v for k, v in (settings.get("model_defaults") or {}).items() if k != "reasoning_effort"})
+    defaults = dict(settings.get("model_defaults") or {})
+    effort = settings.get("reasoning_effort")
+    own = ((settings.get("model_options") or {}).get(settings.get("model")) or {}).get("reasoning_effort")
+    if effort and effort != own:                       # chosen since (--effort, /effort), not the old model's option
+        defaults["reasoning_effort"] = effort
+    new.update(defaults, model_defaults=defaults)
     new.update(session.model_changes(new, model))
     return new
 
@@ -112,10 +118,21 @@ class Loop:
 
     def snapshot(self) -> Any:
         from otto.workbench import WorkbenchError, snapshot
+        root = (session.git_root(self.cwd) or self.cwd).resolve()
         try:
-            return snapshot(session.git_root(self.cwd) or self.cwd)
+            seen = snapshot(root)
         except (WorkbenchError, OSError):              # not a Git repository: a stall cannot be told
             return None
+        logs = []                                      # `otto loop ... 2> log` in the folder: written by the loop itself
+        for fd in (1, 2):
+            with contextlib.suppress(OSError):
+                logs.append(os.fstat(fd))
+        for key in [k for k in seen if k[0] == 1]:
+            with contextlib.suppress(OSError):
+                st = (root / key[1] / key[2]).lstat()
+                if any(os.path.samestat(st, log) for log in logs):
+                    del seen[key]
+        return seen
 
     def run_session(self, title: str, task: str) -> tuple[int, str, str]:
         """One new session on *task*: (exit code, status, its last message)."""
@@ -150,14 +167,15 @@ class Loop:
 
     def review(self) -> tuple[bool, str | None]:
         """(accepted, why the loop cannot go on)."""
+        from otto.workbench import changes
         base, dirty = self.state["base"], self.state["dirty"]
         since = f"`git diff {base}` and `git status` show what changed since commit {base[:10]}. " if base else ""
         if dirty:
             since += (f"These files already had uncommitted changes before that: {', '.join(dirty)}. Do not reject the "
                       "work for those earlier changes, but what was changed in these files since is part of it. ")
             if (self.d / "before.diff").is_file():
-                since += (f"{self.d / 'before.diff'} is what `git diff HEAD` said at the start (cut short if it was very "
-                          "long). ")
+                since += (f"{self.d / 'before.diff'} is what `git diff HEAD` said at the start (cut short if it was "
+                          "very long). ")
         check = (f"The command `{self.state['check']}` succeeds; look also for a check or test that was weakened to "
                  "make it.") if self.state["check"] else ""
         before = self.snapshot()
@@ -165,11 +183,15 @@ class Loop:
                                             REVIEW.format(since=since, check=check, goal=self.goal))
         if rc or status != "done" or not text:         # a limit or a refusal is no verdict
             return False, f"the review could not finish ({status})"
-        touched = before is not None and before != self.snapshot()
+        after = self.snapshot()
+        touched = [] if before is None else ["what Git can no longer read"] if after is None else changes(before, after)
         if text.splitlines()[-1].strip(" *`.") == "PASS" and not touched:
             self.state["findings"] = ""
             return True, None
-        why = "The reviewer changed files, so its verdict does not count" if touched else "A reviewer did not accept it"
+        why = "A reviewer did not accept it"
+        if touched:
+            more = f" and {len(touched) - 8} more" if len(touched) > 8 else ""
+            why = f"The reviewer changed files, so its verdict does not count: {', '.join(touched[:8])}{more}"
         self.state["findings"] = f"{why} (after attempt {self.state['attempts']}):\n\n{text}"
         self.say(why[0].lower() + why[1:])
         return False, None

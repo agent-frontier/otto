@@ -405,7 +405,9 @@ def test_a_loop_saved_without_the_newer_fields_is_resumed(repo):
         srv.close()
 
 
-def test_another_model_keeps_the_effort_that_was_chosen(repo):
+@pytest.mark.parametrize("options", [{}, {"unrelated": {"service_tier": "priority"}}])
+def test_another_model_keeps_the_effort_that_was_chosen(repo, options):
+    session.save_setting("model_options", options)
     srv = serve(worker("echo x >> count.txt"))
     try:
         got = run(repo, "--check", "test $(wc -l < count.txt) = 3", "--max", "1", "--effort", "low", "a goal")
@@ -452,3 +454,30 @@ def test_a_second_ctrl_c_still_kills_what_ignores_the_first(tmp_path, monkeypatc
             inputs.stop_shell(proc)
     proc.wait(10)
     wait_until(gone(pid), what="the end of the child")
+
+
+def test_an_effort_set_for_the_old_model_only_does_not_follow_to_another(repo):
+    session.save_setting("model_options", {"gpt-5": {"reasoning_effort": "high"}})
+    session.save_setting("reasoning_effort", "low")
+    cfg = session.new_config(repo, interactive=False, overrides={"model": "gpt-5"})
+    assert cfg["reasoning_effort"] == "high"
+    new = loop.another_model({k: cfg[k] for k in ui.CONNECTION_KEYS if k in cfg}, "gpt-5-mini")
+    assert new["reasoning_effort"] == "low"
+
+
+def test_its_own_log_in_the_folder_is_no_change(repo):
+    def go(*args):
+        with open(repo / "out.txt", "w") as out, open(repo / "err.txt", "w") as err:
+            return subprocess.run([sys.executable, "-m", "otto", "loop", *args], cwd=repo, stdout=out, stderr=err,
+                                  timeout=60, stdin=subprocess.DEVNULL).returncode
+    srv = serve(reviewed(["PASS"]))
+    try:
+        assert go("--review", "a goal") == 0, (repo / "out.txt").read_text()
+    finally:
+        srv.close()
+    srv = serve(worker("true"))
+    try:
+        assert go("--check", "false", "a goal") == 1
+        assert "2 attempts in a row changed no file" in (repo / "out.txt").read_text()
+    finally:
+        srv.close()
