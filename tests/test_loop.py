@@ -503,3 +503,167 @@ def test_an_effort_the_first_model_could_not_take_is_not_lost(repo, monkeypatch,
     assert big["reasoning_effort"] == expected
     again = saved(loop.another_model(saved(loop.another_model(big, "small")), "big"))
     assert again["reasoning_effort"] == expected
+
+
+def started(repo, *args):
+    """A --worktree loop that ran: (its result, its ID, its folder)."""
+    got = run(repo, "--worktree", *args)
+    name = got.stdout.split("Loop ", 1)[1].split()[0]
+    return got, name, loop.load(name)[1]["worktree"]["folder"]
+
+
+@pytest.mark.parametrize("bad", ["../sessions", "{home}/sessions", "missing"])
+def test_a_resume_that_is_no_loop_removes_nothing(repo, isolated_home, bad):
+    kept = isolated_home / "sessions" / "one" / "messages.json"
+    kept.parent.mkdir(parents=True)
+    kept.write_text("[]")
+    bad = bad.format(home=isolated_home)
+    for option in ("--resume", "--merge", "--discard"):
+        got = run(repo, option, bad)
+        assert got.returncode == 2 and "No loop" in got.stderr
+        assert kept.read_text() == "[]"
+
+
+def test_a_worktree_loop_leaves_the_folder_alone_until_it_is_merged(repo):
+    srv = serve(worker("echo x >> count.txt; echo two > a.txt"))
+    try:
+        (repo / "mine.txt").write_text("not committed\n")
+        head = git(repo, "rev-parse", "HEAD")
+        got, name, folder = started(repo, "--check", "test $(wc -l < count.txt) = 2", "two lines")
+        assert got.returncode == 0 and "done after 2 attempts" in got.stdout, got.stdout + got.stderr
+        assert "Changed there: a.txt, count.txt" in got.stdout and f"--merge {name}" in got.stdout
+        assert "uncommitted changes are not in it" in got.stderr
+        assert git(repo, "rev-parse", "HEAD") == head and (repo / "a.txt").read_text() == "one\n"
+        assert not (repo / "count.txt").exists() and not os.path.exists(f"{folder}/mine.txt")
+
+        (repo / "a.txt").write_text("mine\n")                     # a refused merge commits nothing either
+        refused = run(repo, "--merge", name)
+        assert refused.returncode == 2 and "uncommitted changes" in refused.stderr
+        assert git(folder, "rev-parse", "HEAD") == head
+        git(repo, "checkout", "--", "a.txt")
+
+        merged = run(repo, "--merge", name)
+        assert merged.returncode == 0, merged.stderr
+        assert (repo / "count.txt").read_text() == "x\nx\n" and (repo / "a.txt").read_text() == "two\n"
+        assert (repo / "mine.txt").read_text() == "not committed\n"
+        assert "Nothing to merge" in run(repo, "--merge", name).stdout
+        assert run(repo, "--discard", name).returncode == 0
+        assert not os.path.exists(folder) and not git(repo, "branch", "--list", f"loop-{name}")
+        assert (repo / "count.txt").exists()
+    finally:
+        srv.close()
+
+
+def test_a_conflicting_merge_is_undone_and_the_work_kept(repo):
+    srv = serve(worker("echo theirs > a.txt"))
+    try:
+        got, name, folder = started(repo, "--check", "grep -q theirs a.txt", "a goal")
+        assert got.returncode == 0, got.stderr
+        (repo / "a.txt").write_text("mine\n")
+        git(repo, "commit", "-qam", "mine")
+        head = git(repo, "rev-parse", "HEAD")
+        refused = run(repo, "--merge", name)
+        assert refused.returncode == 2 and "conflicts" in refused.stderr
+        assert git(repo, "rev-parse", "HEAD") == head and (repo / "a.txt").read_text() == "mine\n"
+        assert not git(repo, "status", "--porcelain") and git(folder, "show", "HEAD:a.txt") == "theirs"
+    finally:
+        srv.close()
+
+
+def test_a_merge_goes_only_to_the_branch_the_loop_started_from(repo):
+    srv = serve(worker("echo x > new.txt"))
+    try:
+        _, name, _ = started(repo, "--check", "test -s new.txt", "a goal")
+        git(repo, "switch", "-qc", "another")
+        refused = run(repo, "--merge", name)
+        assert refused.returncode == 2 and "another now" in refused.stderr and not (repo / "new.txt").exists()
+    finally:
+        srv.close()
+
+
+def test_a_worktree_loop_resumes_in_its_folder_and_can_be_thrown_away(repo):
+    srv = serve(worker("echo x >> count.txt"))
+    try:
+        got, name, folder = started(repo, "--max", "1", "--check", "test $(wc -l < count.txt) = 2", "a goal")
+        assert got.returncode == 1 and f"--resume {name}" in got.stdout and "--merge" not in got.stdout
+        assert run(repo, "--resume", name).returncode == 0
+        assert open(f"{folder}/count.txt").read() == "x\nx\n" and not (repo / "count.txt").exists()
+        assert run(repo, "--discard", name).returncode == 0
+        assert not os.path.exists(folder) and not (repo / "count.txt").exists()
+        assert "is gone" in run(repo, "--resume", name).stderr
+    finally:
+        srv.close()
+
+
+def test_a_running_loop_is_neither_merged_nor_removed(repo, tmp_path):
+    srv = serve(worker(f"echo x > new.txt; touch {tmp_path}/on; sleep 60"))
+    proc = subprocess.Popen([sys.executable, "-m", "otto", "loop", "--worktree", "--check", "false", "a goal"],
+                            cwd=repo, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    try:
+        wait_until(lambda: (tmp_path / "on").exists(), what="the command")
+        name = next(loop.folder().iterdir()).name
+        folder = loop.load(name)[1]["worktree"]["folder"]
+        for option in ("--merge", "--discard", "--resume"):
+            got = run(repo, option, name)
+            assert got.returncode == 2 and "is running" in got.stderr
+        assert os.path.exists(f"{folder}/new.txt")
+        proc.send_signal(signal.SIGTERM)
+        proc.communicate(timeout=20)
+        assert run(repo, "--discard", name).returncode == 0
+    finally:
+        proc.kill()
+        srv.close()
+
+
+def test_your_commits_meanwhile_are_not_taken_for_the_loop_s_work(repo):
+    git(repo, "branch", "side")
+    srv = serve(worker(f"git -C {repo} -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m mine"))
+    try:
+        got, _, _ = started(repo, "--check", "false", "a goal")
+        assert "2 attempts in a row changed no file" in got.stdout, got.stdout + got.stderr
+    finally:
+        srv.close()
+
+
+def test_a_worktree_loop_with_nothing_to_do_leaves_no_folder(repo):
+    got = run(repo, "--worktree", "--check", "true", "a goal")
+    assert got.returncode == 0 and "had nothing to do" in got.stdout
+    assert len(git(repo, "worktree", "list").splitlines()) == 1 and "loop-" not in git(repo, "branch")
+
+
+def test_a_worktree_needs_a_commit_to_start_from(tmp_path, repo):
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    git(empty, "init", "-q")
+    got = run(empty, "--worktree", "--check", "false", "a goal")
+    assert got.returncode == 2 and "last commit" in got.stderr and not loop.folder().exists()
+
+
+def test_a_worktree_loop_works_in_the_same_subfolder_with_the_same_trust(repo):
+    (repo / "sub").mkdir()
+    (repo / "sub" / "AGENTS.md").write_text("The rule of this folder\n")
+    git(repo, "add", ".")
+    git(repo, "commit", "-qm", "sub")
+    session.set_trust(repo / "sub", True)
+    srv = serve(worker("pwd > where.txt"))
+    try:
+        got, _, folder = started(repo / "sub", "--check", "test -s where.txt", "a goal")
+        assert got.returncode == 0, got.stderr
+        assert open(f"{folder}/sub/where.txt").read().strip() == f"{folder}/sub"
+        assert "The rule of this folder" in first_requests(srv)[0]
+    finally:
+        srv.close()
+
+
+def test_the_slash_command_takes_a_worktree_loop_in(repo):
+    srv = serve(worker("echo x > new.txt"))
+    drv = Driver(session.create(repo, interactive=True), repo)
+    try:
+        drv.send("/loop --worktree --check 'test -s new.txt' a goal\r")
+        wait_until(lambda: "The model will see how it ended" in drv.out, what="the result")
+        assert not (repo / "new.txt").exists()
+        drv.send(f"/loop --merge {next(loop.folder().iterdir()).name}\r")
+        wait_until(lambda: "The model will see this" in drv.out, what="the merge")
+        assert (repo / "new.txt").exists()
+    finally:
+        srv.close()

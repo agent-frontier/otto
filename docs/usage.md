@@ -164,6 +164,7 @@ Or from a shell, where the goal is quoted: `otto loop --check 'make test' 'fix t
 |---|---|
 | `--check 'COMMAND'` | it is done when this exits 0; its output goes to the next attempt when it does not |
 | `--review` | a separate session must also accept the result; what it finds goes to the next attempt |
+| `--worktree` | work on a new branch in [a folder of its own](#a-loop-in-its-own-folder) |
 | `--max N` | attempts at most, 5 by default |
 | `--check-timeout MINUTES` | a check has failed when it takes longer, or leaves something running that still holds its output; 30 by default |
 | `--resume ID` | go on with an earlier loop, on its connection and model (`--model` and `--effort` change the model), for up to `--max` attempts more |
@@ -175,8 +176,24 @@ cannot tell whether an attempt, or a reviewer, changed anything.
 
 A log piped into the folder (`| tee log`) counts as a change there: keep it elsewhere, or in an ignored file.
 
-Every attempt and review is a paid model run with your permissions, in your working folder. Commit first, so that you
-can see and undo what a loop did. Loops are kept in `~/.otto/loops/`, and their sessions are ordinary ones.
+Every attempt and review is a paid model run with your permissions, in your working folder unless you add `--worktree`.
+Commit first, so that you can see and undo what a loop did. Loops are kept in `~/.otto/loops/`, and their sessions are ordinary ones.
+
+#### A loop in its own folder
+
+With `--worktree`, a loop works on a new branch in a folder under `~/.otto/worktrees/`, and you can go on working in
+yours. It starts from your last commit: uncommitted changes and ignored files (installed dependencies, `.env`) are not
+there, so the check may have to install what it needs. When it ends, it prints the folder, the files it changed and:
+
+| Command | |
+|---|---|
+| `otto loop --merge ID` | commit what the loop left uncommitted and merge its branch into the one you started it from |
+| `otto loop --discard ID` | remove its folder and branch, merged or not |
+
+In a session, type `/loop --merge ID` or `/loop --discard ID`. A merge is refused while your folder has uncommitted
+changes to tracked files or is on another branch, and undone when it conflicts; the loop's work stays on its branch.
+
+The folder separates edits, not permissions: a loop can still reach everything you can.
 
 ## What the model is given
 

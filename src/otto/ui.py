@@ -2761,22 +2761,27 @@ class Interactive:
         except ValueError as exc:
             self.say(str(exc), "err")
             return
-        if not options or not (goal or any(o.startswith("--resume=") for o in options)):
-            self.say("/loop --check 'COMMAND' [--review] [--max N] GOAL: new sessions work on GOAL, one after another, "
-                     "until COMMAND succeeds. /loop --resume ID goes on with an earlier one.", "err")
+        if not options or not (goal or any(o.startswith(("--resume=", "--merge=", "--discard=")) for o in options)):
+            self.say("/loop --check 'COMMAND' [--review] [--worktree] [--max N] GOAL: new sessions work on GOAL, one "
+                     "after another, until COMMAND succeeds. /loop --resume ID goes on with an earlier one; --merge ID "
+                     "takes in, and --discard ID removes, what one did in its own --worktree.", "err")
             return
+        ending = any(o.startswith(("--merge=", "--discard=")) for o in options)
         report = self.dir / "loop-report.txt"
         otto = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, "-P", "-m", "otto"]
         line = shlex.join([*otto, "loop", f"--like={self.dir.name}", *options, *(["--", goal] if goal else [])])
-        got = self.run_watched(f"exec {line} > {shlex.quote(str(report))}", "Looping in new sessions",
+        got = self.run_watched(f"exec {line} > {shlex.quote(str(report))}", "Finishing the loop" if ending else "Looping in new sessions",
                                grace=10)               # it first stops its own check, which may take a while to end
         text = report.read_text(encoding="utf-8", errors="replace").strip() if report.exists() else ""
         if got is not None and not text:               # it did not start: the reason is on stderr
             self.say("\n".join(got[1].strip().splitlines()[-12:]) or f"The loop failed (exit {got[0]}).", "err")
             return
         self.say(text or "Loop stopped.", "warn" if got is None or got[0] else "ok")
-        if text:
-            self.share("I ran a loop of separate sessions in this folder, which have not seen this conversation, on "
+        if text and ending:
+            self.share(f"I ended a loop of separate sessions (/loop {arg.strip()}):\n\n{text}", what="this")
+        elif text:
+            where = "a folder of their own" if "Its folder: " in text else "this folder"
+            self.share(f"I ran a loop of separate sessions in {where}, which have not seen this conversation, on "
                        f"this goal:\n\n{goal or '(resumed)'}\n\nHow it ended:\n\n{text}", what="how it ended")
 
     def update(self) -> str | None:

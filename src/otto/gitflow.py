@@ -252,11 +252,11 @@ def new_worktree(project: Path, branch: str, base: str = "") -> Path:
     return target.resolve()
 
 
-def merge_back(worktree: Path) -> dict[str, Any]:
-    """Merge the branch of a linked worktree into the branch checked out in the repository's main folder. Refused,
+def merge_back(worktree: Path, into: Path | None = None) -> dict[str, Any]:
+    """Merge the branch of a linked worktree into the branch checked out in *into*, else the main folder. Refused,
     not half done, when the main folder has changes of its own; a merge that conflicts is aborted."""
     root = git_root(worktree)
-    main = main_worktree(root)
+    main = into or main_worktree(root)
     require(main != root, "This conversation is not in a linked worktree.")
     branch = _try(root, "branch", "--show-current")
     require(branch, "The worktree is not on a branch.")
