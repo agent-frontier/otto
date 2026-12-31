@@ -173,6 +173,8 @@ the last check or review, and a notes file the attempts keep for each other, but
 stops when two attempts in a row change no file, when a session fails, and on Esc or Ctrl-C. Outside a Git repository it
 cannot tell whether an attempt, or a reviewer, changed anything.
 
+A log piped into the folder (`| tee log`) counts as a change there: keep it elsewhere, or in an ignored file.
+
 Every attempt and review is a paid model run with your permissions, in your working folder. Commit first, so that you
 can see and undo what a loop did. Loops are kept in `~/.otto/loops/`, and their sessions are ordinary ones.
 

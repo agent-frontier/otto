@@ -96,8 +96,10 @@ def another_model(settings: dict[str, Any], model: str) -> dict[str, Any]:
         new.update(session.gateway_route(model, settings["gateway"]))
     defaults = dict(settings.get("model_defaults") or {})
     effort = settings.get("reasoning_effort")
-    own = ((settings.get("model_options") or {}).get(settings.get("model")) or {}).get("reasoning_effort")
-    if effort and effort != own:                       # chosen since (--effort, /effort), not the old model's option
+    # what the defaults alone gave the old model, fitted to it: anything else was chosen since (--effort, /effort)
+    old = {**settings, **defaults}
+    given = session.model_changes(old, str(settings.get("model"))).get("reasoning_effort", old.get("reasoning_effort"))
+    if effort and effort != given:
         defaults["reasoning_effort"] = effort
     new.update(defaults, model_defaults=defaults)
     new.update(session.model_changes(new, model))

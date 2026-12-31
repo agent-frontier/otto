@@ -481,3 +481,25 @@ def test_its_own_log_in_the_folder_is_no_change(repo):
         assert "2 attempts in a row changed no file" in (repo / "out.txt").read_text()
     finally:
         srv.close()
+
+
+@pytest.mark.parametrize("default, options, expected", [
+    ("max", {"unrelated": {"service_tier": "priority"}}, "max"),
+    ("low", {"small": {"reasoning_effort": "max"}}, "low"),
+    ("max", {}, "max"),
+])
+def test_an_effort_the_first_model_could_not_take_is_not_lost(repo, monkeypatch, default, options, expected):
+    takes = {"small": ["low", "medium", "high"], "big": ["low", "medium", "high", "xhigh", "max"]}
+    monkeypatch.setattr(session, "model_efforts", lambda config, model=None: takes[model or config["model"]])
+    session.save_setting("model_options", options)
+    session.save_setting("reasoning_effort", default)
+
+    def saved(overrides):
+        cfg = session.new_config(repo, interactive=False, overrides=overrides)
+        return {k: cfg[k] for k in ui.CONNECTION_KEYS if k in cfg}
+    small = saved({"model": "small"})
+    assert small["reasoning_effort"] == "high"
+    big = saved(loop.another_model(small, "big"))
+    assert big["reasoning_effort"] == expected
+    again = saved(loop.another_model(saved(loop.another_model(big, "small")), "big"))
+    assert again["reasoning_effort"] == expected
