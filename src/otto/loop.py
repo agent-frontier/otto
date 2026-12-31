@@ -261,7 +261,8 @@ def main(cwd: Path, *, goal: str, check: str, review: bool, most: int, resume: s
         except (WorkbenchError, OSError):
             pass
         try:
-            dirty = [line[3:] for line in read_git(cwd, "status", "--porcelain", "--untracked-files=all").splitlines() if line[3:]]
+            status = read_git(cwd, "status", "--porcelain", "--untracked-files=all")
+            dirty = [line[3:] for line in status.splitlines() if line[3:]]
             state["dirty"] = dirty[:30] + ([f"and {len(dirty) - 30} more"] if len(dirty) > 30 else [])
             before = read_git(cwd, "diff", "HEAD") if dirty and state["base"] else ""
         except (WorkbenchError, OSError):
