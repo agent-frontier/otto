@@ -11,7 +11,7 @@ import time
 import pytest
 
 from fakes import FakeResponses, call, say
-from otto import loop, session
+from otto import inputs, loop, session, ui
 from repl_driver import Driver, wait_until
 
 
@@ -197,6 +197,7 @@ def test_the_slash_command_uses_this_session_and_tells_it_the_result(repo):
     ("--review", ["--review"], ""),
     ("a goal --max 3", [], "a goal --max 3"),
     (r"""--check "test \"$(cat a)\" = ok" go""", ['--check=test "$(cat a)" = ok'], "go"),
+    (r"""--check "test -n \"\$(cat a)\" -a \`b\` '\x'" go""", ["--check=test -n \"$(cat a)\" -a `b` '\\x'"], "go"),
     (r"""--check 'echo it'\''s; false' go""", ["--check=echo it's; false"], "go"),
 ])
 def test_the_line_is_split_into_options_and_the_goal_as_typed(line, options, goal):
@@ -222,7 +223,7 @@ def test_a_check_that_leaves_something_running_fails_in_time(repo):
     try:
         t0 = time.time()
         got = run(repo, "--check", "echo started; sleep 50 & true", "--check-timeout", "0.01", "--max", "1", "a goal")
-        assert got.returncode == 1 and "left something running" in got.stdout and time.time() - t0 < 30
+        assert got.returncode == 1 and "holds its output open" in got.stdout and time.time() - t0 < 30
         assert "started" in attempts(srv)[0]
     finally:
         srv.close()
@@ -272,12 +273,16 @@ def test_the_reviewer_gets_the_goal_the_worker_got_and_what_was_there_before(rep
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "port.md").write_text("Port the thing called $ARGUMENTS")
     (repo / "a.txt").write_text("my own edit\n")
+    (repo / "new").mkdir()
+    (repo / "new" / "mine.txt").write_text("mine\n")
     srv = serve(reviewed(["PASS"]))
     try:
         got = run(repo, "--review", "/port foo")
         assert got.returncode == 0 and "uncommitted work" in got.stderr
         assert "Port the thing called foo" in attempts(srv)[0] and "Port the thing called foo" in reviews(srv)[0]
-        assert "not its work" in reviews(srv)[0] and "a.txt" in reviews(srv)[0]
+        assert "a.txt, new/mine.txt" in reviews(srv)[0] and "since is part of it" in reviews(srv)[0]
+        [diff] = loop.folder().glob("*/before.diff")
+        assert str(diff) in reviews(srv)[0] and "+my own edit" in diff.read_text()
     finally:
         srv.close()
 
@@ -312,5 +317,89 @@ def test_outside_git_it_says_what_it_cannot_tell(tmp_path, monkeypatch):
     try:
         got = run(work, "--check", "test -s count.txt", "a goal")
         assert got.returncode == 0 and "will go unnoticed" in got.stderr
+    finally:
+        srv.close()
+
+
+def gone(pid_file):
+    def check():
+        try:
+            os.kill(int(pid_file.read_text()), 0)
+        except ProcessLookupError:
+            return True
+        return False
+    return check
+
+
+STUBBORN = "(trap '' TERM; echo $BASHPID > {pid}; exec >/dev/null 2>&1; while :; do sleep 0.2; done) & "
+
+
+@pytest.mark.parametrize("rest", ["sleep 60", "wait"])
+def test_a_check_out_of_time_takes_what_ignores_sigterm_with_it(tmp_path, rest):
+    pid = tmp_path / "pid"
+    with pytest.raises(subprocess.TimeoutExpired) as late:
+        inputs.run_shell("echo said; " + STUBBORN.format(pid=pid) + rest, tmp_path, timeout=1.5)
+    assert late.value.output == "said\n"
+    wait_until(gone(pid), what="the end of the child")
+
+
+def test_a_check_is_bounded_when_its_child_is_out_of_reach(tmp_path):
+    child = f"{sys.executable} -c 'import os, time; os.setsid(); time.sleep(20)' & true"
+    t0 = time.time()
+    with pytest.raises(subprocess.TimeoutExpired):
+        inputs.run_shell(child, tmp_path, timeout=1)
+    assert time.time() - t0 < 10
+
+
+def test_stopping_the_loop_takes_a_stubborn_child_of_its_check(repo, tmp_path):
+    srv = serve(worker("true"))
+    pid = tmp_path / "pid"
+    proc = subprocess.Popen([sys.executable, "-m", "otto", "loop", "--check", STUBBORN.format(pid=pid) + "sleep 60",
+                             "a goal"], cwd=repo, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        wait_until(lambda: pid.exists() and pid.read_text().strip(), what="the check")
+        proc.send_signal(signal.SIGTERM)
+        assert proc.wait(20) == 130
+        wait_until(gone(pid), what="the end of the child")
+    finally:
+        proc.kill()
+        srv.close()
+
+
+def test_a_gateway_s_account_and_limits_reach_every_session(repo):
+    srv = serve(worker("echo x >> count.txt"))
+    session.save_setting("gateway", {"api_base": srv.url, "api_key_env": "OPENAI_API_KEY",
+                                     "accounts": {"gw-": "team-a"}})
+    session.save_setting("image_max_bytes", 12345)
+    try:
+        got = run(repo, "--check", "test -s count.txt", "--model", "gw-gpt", "a goal")
+        assert got.returncode == 0, got.stdout + got.stderr
+        [d] = [p for p in session.sessions_dir().iterdir() if (p / "config.json").is_file()]
+        cfg = json.loads((d / "config.json").read_text())
+        assert cfg["accounts"] == {"gw-": "team-a"} and cfg["image_max_bytes"] == 12345
+    finally:
+        srv.close()
+
+
+def test_another_model_gets_its_own_route_and_options(repo):
+    session.save_setting("gateway", {"api_base": "http://gw.test/v1", "api_key_env": "OPENAI_API_KEY"})
+    session.save_setting("model_options", {"gpt-5": {"service_tier": "priority"}})
+    cfg = session.new_config(repo, interactive=False, overrides={"model": "gpt-5"})
+    assert cfg["service_tier"] == "priority"
+    new = loop.another_model({k: cfg[k] for k in ui.CONNECTION_KEYS if k in cfg}, "claude-x")
+    got = session.new_config(repo, interactive=False, overrides=new)
+    assert (got["provider"], got["api_base"], got["model"]) == ("anthropic", "http://gw.test", "claude-x")
+    assert not got["service_tier"]
+
+
+def test_a_loop_saved_without_the_newer_fields_is_resumed(repo):
+    d = loop.folder() / "old"
+    d.mkdir(parents=True)
+    (d / "loop.json").write_text(json.dumps({"goal": "a goal", "check": "test -s count.txt", "review": False,
+                                             "cwd": str(repo), "attempts": 1, "sessions": []}))
+    srv = serve(worker("echo x >> count.txt"))
+    try:
+        got = run(repo, "--resume", "old")
+        assert got.returncode == 0 and "done after 2 attempts" in got.stdout, got.stdout + got.stderr
     finally:
         srv.close()

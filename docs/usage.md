@@ -165,8 +165,8 @@ Or from a shell, where the goal is quoted: `otto loop --check 'make test' 'fix t
 | `--check 'COMMAND'` | it is done when this exits 0; its output goes to the next attempt when it does not |
 | `--review` | a separate session must also accept the result; what it finds goes to the next attempt |
 | `--max N` | attempts at most, 5 by default |
-| `--check-timeout MINUTES` | a check that takes longer, or leaves something running, has failed; 30 by default |
-| `--resume ID` | go on with an earlier loop, on the same model, for up to `--max` attempts more |
+| `--check-timeout MINUTES` | a check has failed when it takes longer, or leaves something running that still holds its output; 30 by default |
+| `--resume ID` | go on with an earlier loop, on its connection and model (`--model` and `--effort` change the model), for up to `--max` attempts more |
 
 A loop needs `--check`, `--review` or both: the model saying it is done does not end one. Each attempt sees the goal,
 the last check or review, and a notes file the attempts keep for each other, but no earlier conversation. The loop also

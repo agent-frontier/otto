@@ -103,7 +103,7 @@ PERMISSION_KEYS = ("project_instructions",)
 # what reaches the same model the same way, for a session started on this one's behalf (/review-commit)
 CONNECTION_KEYS = ("provider", "api_base", "api_key_env", "auth", "gateway", "connection_id", "model",
                    "reasoning_effort", "context_window", "max_output_tokens", "request_extra", "service_tier",
-                   "model_defaults")
+                   "model_defaults", "model_options", "image_max_bytes", "accounts")
 REVIEW_TASK = """Review commit {sha} (`{show}`) as a careful reviewer who did not write it: bugs, \
 missed cases, missing tests, and anything that does not do what it seems to mean, most important first, each with \
 the file and line.

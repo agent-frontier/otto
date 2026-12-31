@@ -4,12 +4,9 @@ said, and nothing of their conversations. How to work is the model's choice; whe
 from __future__ import annotations
 
 import json
-import os
 import re
-import shlex
-import signal
+import subprocess
 import sys
-import threading
 import time
 import uuid
 from pathlib import Path
@@ -44,11 +41,25 @@ The goal:
 {goal}"""
 
 
+NEW: dict[str, Any] = {"attempts": 0, "sessions": [], "check_output": "", "findings": "", "base": None, "dirty": [],
+                       "settings": {}}                 # also what a loop saved by an earlier version may lack
+
+
 def folder() -> Path:
     return auth.home() / "loops"
 
 
 WORD = r"""(?:'[^']*'|"(?:\\.|[^"\\])*"|\\.|[^\s'"\\])+(?=\s|$)"""     # one shell word, quoted parts and all
+
+
+def unquote(word: str) -> str:
+    """*word* as bash reads it. shlex.split keeps the backslash of `\\$` in double quotes, and a check that then tests a
+    literal text passes."""
+    def part(m: re.Match[str]) -> str:
+        if m[0][0] == "'":
+            return m[0][1:-1]
+        return re.sub(r'\\([$`"\\])', r"\1", m[0][1:-1]) if m[0][0] == '"' else m[0][1:]
+    return re.sub(r"""'[^']*'|"(?:\\.|[^"\\])*"|\\.""", part, word, flags=re.S)
 
 
 def split_line(line: str) -> tuple[list[str], str]:
@@ -61,7 +72,7 @@ def split_line(line: str) -> tuple[list[str], str]:
         if m := re.match(r"--review(?=\s|$)", line):
             options.append("--review")
         elif m := re.match(rf"(--(?:max|check-timeout|check|resume))(?:\s+|=)({WORD})", line, re.S):
-            options.append(f"{m[1]}={''.join(shlex.split(m[2]))}")
+            options.append(f"{m[1]}={unquote(m[2])}")
         else:
             raise ValueError(f"Cannot read {line.split()[0]} and what follows it. "
                              "A command with spaces goes in quotes.")
@@ -74,6 +85,16 @@ def same_as(d: Path) -> dict[str, Any]:
     from otto import ui
     cfg = json.loads((d / "config.json").read_text(encoding="utf-8"))
     return {k: cfg[k] for k in (*ui.CONNECTION_KEYS, *ui.PERMISSION_KEYS) if k in cfg}
+
+
+def another_model(settings: dict[str, Any], model: str) -> dict[str, Any]:
+    """A loop's saved *settings* for a different model: its own route through a gateway and its own options."""
+    new = {**settings, "model": model}
+    if settings.get("gateway"):
+        new.update(session.gateway_route(model, settings["gateway"]))
+    new.update(settings.get("model_defaults") or {})
+    new.update(session.model_changes(new, model))
+    return new
 
 
 class Loop:
@@ -115,30 +136,12 @@ class Loop:
         if not command:
             return True
         self.say(f"checking: {command}")
-        late = threading.Event()
-        timers = []
-
-        def started(proc: Any) -> None:
-            def stop() -> None:                        # the whole group: what it left in the background holds the pipe
-                late.set()
-                for sig in (signal.SIGTERM, signal.SIGKILL):
-                    try:
-                        os.killpg(proc.pid, sig)
-                    except OSError:
-                        return
-                    time.sleep(2)
-            timers.append(threading.Timer(minutes * 60, stop))
-            timers[0].daemon = True
-            timers[0].start()
-
         try:
-            rc, out = inputs.run_shell(command, self.cwd, EVIDENCE, started=started)
-        finally:
-            for timer in timers:
-                timer.cancel()
-        ended = (f"did not end, or left something running, within {minutes:g} minutes and was stopped" if late.is_set()
-                 else f"exited {rc}")
-        passed = rc == 0 and not late.is_set()
+            rc, out = inputs.run_shell(command, self.cwd, EVIDENCE, timeout=minutes * 60)
+            passed, ended = rc == 0, f"exited {rc}"
+        except subprocess.TimeoutExpired as exc:
+            passed, out = False, str(exc.output or "")
+            ended = f"did not end within {minutes:g} minutes, or left something running that holds its output open"
         self.state["check_output"] = "" if passed else f"The check `{command}` {ended}:\n\n{out.strip()}"
         self.save()
         self.say("the check passed" if passed else f"the check {ended}")
@@ -149,8 +152,10 @@ class Loop:
         base, dirty = self.state["base"], self.state["dirty"]
         since = f"`git diff {base}` and `git status` show what changed since commit {base[:10]}. " if base else ""
         if dirty:
-            since += ("These had uncommitted changes before that session began, which are not its work and not yours "
-                      f"to reject: {', '.join(dirty)}. ")
+            since += (f"These files already had uncommitted changes before that: {', '.join(dirty)}. Do not reject the "
+                      "work for those earlier changes, but what was changed in these files since is part of it. ")
+            if (self.d / "before.diff").is_file():
+                since += f"{self.d / 'before.diff'} is what `git diff HEAD` said at the start. "
         check = (f"The command `{self.state['check']}` succeeds; look also for a check or test that was weakened to "
                  "make it.") if self.state["check"] else ""
         before = self.snapshot()
@@ -227,7 +232,7 @@ def main(cwd: Path, *, goal: str, check: str, review: bool, most: int, resume: s
         if not re.fullmatch(r"[\w-]+", resume) or not (d / "loop.json").is_file():
             print(f"No loop {resume!r} in {folder()}.", file=err)
             return 2
-        state = json.loads((d / "loop.json").read_text(encoding="utf-8"))
+        state = {**NEW, **json.loads((d / "loop.json").read_text(encoding="utf-8"))}
         cwd = Path(state["cwd"])
         if goal or not cwd.is_dir():
             print("A resumed loop keeps its goal; start a new one for another." if goal else f"{cwd} is gone.",
@@ -238,9 +243,8 @@ def main(cwd: Path, *, goal: str, check: str, review: bool, most: int, resume: s
             print("A resumed loop keeps its connection; only --model and --effort can change.", file=err)
             return 2
         settings = state["settings"]
-        if "model" in overrides:                       # the limits saved are those of the model it had
-            settings = {k: v for k, v in settings.items()
-                        if k not in ("context_window", "max_output_tokens", "model_defaults")}
+        if overrides.get("model") not in (None, settings.get("model")):
+            settings = another_model(settings, overrides["model"])
         overrides = {**settings, **overrides}
     else:
         if not goal.strip() or not (check or review):
@@ -249,16 +253,17 @@ def main(cwd: Path, *, goal: str, check: str, review: bool, most: int, resume: s
                   file=err)
             return 2
         d = folder() / (time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6])
-        state = {"goal": goal.strip(), "check": check, "review": review, "cwd": str(cwd), "attempts": 0,
-                 "check_output": "", "findings": "", "sessions": [], "base": None, "dirty": []}
+        state = {**NEW, "goal": goal.strip(), "check": check, "review": review, "cwd": str(cwd), "sessions": []}
+        before = ""
         from otto.workbench import WorkbenchError, read_git
         try:
             state["base"] = read_git(cwd, "rev-parse", "--verify", "--quiet", "HEAD").strip() or None
         except (WorkbenchError, OSError):
             pass
         try:
-            dirty = [line[3:] for line in read_git(cwd, "status", "--porcelain").splitlines() if line[3:]]
+            dirty = [line[3:] for line in read_git(cwd, "status", "--porcelain", "--untracked-files=all").splitlines() if line[3:]]
             state["dirty"] = dirty[:30] + ([f"and {len(dirty) - 30} more"] if len(dirty) > 30 else [])
+            before = read_git(cwd, "diff", "HEAD") if dirty and state["base"] else ""
         except (WorkbenchError, OSError):
             pass
         source = session.find(like) if like else None
@@ -276,6 +281,8 @@ def main(cwd: Path, *, goal: str, check: str, review: bool, most: int, resume: s
     d.mkdir(parents=True, exist_ok=True)
     loop = Loop(cwd, d, state, overrides, Console(stderr=True, highlight=False))
     loop.save()
+    if not resume and before:
+        (d / "before.diff").write_text(before, encoding="utf-8", errors="replace")
     try:
         rc, result = loop.run(most)
     except KeyboardInterrupt:

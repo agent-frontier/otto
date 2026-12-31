@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import re
+import select
 import shutil
 import subprocess
 import sys
@@ -253,27 +254,38 @@ def image_path(text: str, cwd: Path) -> Path | None:
 
 
 def run_shell(command: str, cwd: Path, max_chars: int = 40000,
-              started: Any = None, output: list[bytes] | None = None) -> tuple[int, str]:
+              started: Any = None, output: list[bytes] | None = None, timeout: float | None = None) -> tuple[int, str]:
     """Run the person's own `!command` in their shell environment. Returns (exit code, output, middle-truncated).
     *started* is given the process, so that it can be stopped (the page's Esc); it runs in a group of its own, so
-    stopping it stops what it started too. *output* gets the output as it comes, for the screen to show it live."""
+    stopping it stops what it started too. *output* gets the output as it comes, for the screen to show it live.
+    After *timeout* seconds it is stopped and subprocess.TimeoutExpired raised, with the output so far: also when only
+    something it left running still holds the output open, which may be out of reach in a session of its own."""
     proc = subprocess.Popen(["bash", "-lc", command], cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                             stdin=subprocess.DEVNULL, start_new_session=True)
     if started:
         started(proc)
     chunks = output if output is not None else []
+    ends = None if timeout is None else time.monotonic() + timeout
+
+    def text() -> str:
+        return truncate_middle(b"".join(chunks).decode("utf-8", "replace"), max_chars, None)
+
     try:
         assert proc.stdout is not None
         while True:
+            if ends is not None and not select.select([proc.stdout], [], [], max(0, ends - time.monotonic()))[0]:
+                raise subprocess.TimeoutExpired(command, timeout or 0)
             chunk = proc.stdout.read1(65536)
             if not chunk:
                 break
             chunks.append(chunk)
-        proc.wait()
-    except BaseException:                         # Ctrl-C in the terminal: the command goes with it
+        proc.wait(None if ends is None else max(0.1, ends - time.monotonic()))
+    except BaseException as exc:                  # Ctrl-C in the terminal: the command goes with it
         stop_shell(proc)
+        if isinstance(exc, subprocess.TimeoutExpired):
+            exc.output = text()
         raise
-    return proc.returncode, truncate_middle(b"".join(chunks).decode("utf-8", "replace"), max_chars, None)
+    return proc.returncode, text()
 
 
 def shown_so_far(chunks: list[bytes], limit: int = 200_000) -> str:
@@ -284,13 +296,16 @@ def shown_so_far(chunks: list[bytes], limit: int = 200_000) -> str:
 
 
 def stop_shell(proc: Any, grace: float = 2) -> None:
+    """Stop the command's whole group. What it started can outlast the shell itself, so the group is waited for."""
     import signal
+    ends = time.monotonic() + grace
     try:
         os.killpg(proc.pid, signal.SIGTERM)
-        proc.wait(grace)
-    except (OSError, subprocess.TimeoutExpired):
-        try:
-            os.killpg(proc.pid, signal.SIGKILL)
-        except OSError:
-            pass
+        while time.monotonic() < ends:
+            proc.poll()                           # reaped, or its own remains would count as the group
+            os.killpg(proc.pid, 0)
+            time.sleep(0.02)
+        os.killpg(proc.pid, signal.SIGKILL)
+    except OSError:                               # nothing is left of it
+        pass
     proc.wait()
