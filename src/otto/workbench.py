@@ -74,10 +74,11 @@ def all_records(trash: bool = False) -> list[dict]:
             if p.is_dir() and not p.is_symlink() and (p / "session.json").is_file()]
 
 
-def run(cwd: Path, args: list[str], timeout: int = 20) -> str:
+def run(cwd: Path, args: list[str], timeout: int = 20, exact: bool = False) -> str:
+    """The output of a command; *exact*: all of it, with names that are not UTF-8 still usable as paths."""
     try:
         result = subprocess.run(args, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True,
-                                encoding="utf-8", errors="replace", timeout=timeout,
+                                encoding="utf-8", errors="surrogateescape" if exact else "replace", timeout=timeout,
                                 env={**{k: v for k, v in os.environ.items() if not k.startswith("GIT_")},
                                      "GIT_LITERAL_PATHSPECS": "1", "GIT_TERMINAL_PROMPT": "0"})
     except subprocess.TimeoutExpired:
@@ -85,7 +86,7 @@ def run(cwd: Path, args: list[str], timeout: int = 20) -> str:
     except OSError:
         raise WorkbenchError(f"Could not start {args[0]}. Is it installed?", 409) from None
     require(result.returncode == 0, (result.stderr or result.stdout or "The operation failed.")[-4000:], 409)
-    return result.stdout[:1_000_000]
+    return result.stdout if exact else result.stdout[:1_000_000]
 
 
 GIT = [*session.GIT, "-c", "credential.interactive=false"]
@@ -122,50 +123,47 @@ def no_filters(names: list[str]) -> list[str]:
             for arg in ("-c", f"filter.{name}.{var}={value}")]
 
 
-def read_git(cwd: Path, *args: str, timeout: int = 20, names: list[str] | None = None) -> str:
+def read_git(cwd: Path, *args: str, timeout: int = 20, names: list[str] | None = None,
+             exact: bool = False) -> str:
     """Git that only reads, for what the panels show by themselves (opening, switching, refreshing): no command the
     repository's config names is run. Content filters are turned off, so a file one of them would have to convert
     may look changed; git_status() marks such files as not checked rather than guess."""
     names = filters(cwd) if names is None else names
-    return run(cwd, [*GIT, *READ_ONLY, *no_filters(names), *args], timeout)
+    return run(cwd, [*GIT, *READ_ONLY, *no_filters(names), *args], timeout, exact)
 
 
-def snapshot(root: Path) -> dict[str, Any]:
-    """What a process told to change nothing could have changed, by name: HEAD, branches, tags, stashes, the index and
-    uncommitted files, here and in every repository inside. Files by size and time: status says only that one is
-    modified, and says the same after its contents were lost. Raises WorkbenchError when it would be incomplete."""
-    def read(repo: Path, *args: str) -> str:
-        out = read_git(repo, *args)
-        require(len(out) < 1_000_000, "there are too many changed files to compare", 409)      # where run() cuts
-        return out
-
-    root, seen, todo = root.resolve(), {}, [root.resolve()]
-    visited: set[Path] = set()
+def snapshot(root: Path) -> dict[tuple[int, str, str], Any]:
+    """What a process told to change nothing could have changed: HEAD, branches, tags, stashes, the index and
+    uncommitted files, here and in every repository inside; compare two with changes(). Files by size and time: status
+    says only that one is modified, and says the same after its contents were lost."""
+    root = root.resolve()
+    seen: dict[tuple[int, str, str], Any] = {}
+    todo, visited = [root], set()
     while todo:
         repo = todo.pop()
         if repo in visited:
             continue
         visited.add(repo)
         inside = "" if repo == root else f"{repo.relative_to(root)}/"
-        where = f" in {inside}" if inside else ""
+
+        def read(*args: str) -> str:
+            return read_git(repo, *args, exact=True)
         try:
-            head = read(repo, "rev-parse", "--verify", "--quiet", "HEAD")
+            head = read("rev-parse", "--verify", "--quiet", "HEAD")
         except WorkbenchError:
             head = ""                                            # no commit yet
-        seen["HEAD" + where] = (head, read(repo, "branch", "--show-current"))
-        seen["branches, tags or stash" + where] = read(repo, "for-each-ref", "refs/heads", "refs/tags", "refs/stash")
-        # =none: a submodule's own settings may hide what changed in it
-        diff = ["diff", "--no-ext-diff", "--ignore-submodules=none"]
-        seen["the index" + where] = read(repo, *(
-            [*diff, "--cached", "--raw", "HEAD"] if head else ["ls-files", "--stage"]))
-        names = (read(repo, *([*diff, "--name-only", "-z", "HEAD"] if head else ["ls-files", "-z"]))
-                 + read(repo, "ls-files", "--others", "--exclude-standard", "-z")).split("\0")
-        if (repo / ".gitmodules").is_file():                     # a clean submodule is in neither list
-            try:
-                found = read(repo, "config", "-z", "-f", ".gitmodules", "--get-regexp", r"^submodule\..*\.path$")
-                names += [entry.partition("\n")[2] for entry in found.split("\0")]
-            except WorkbenchError:
-                pass                                             # it names none
+        index = read("ls-files", "--stage", "-z")
+        seen[0, inside, "HEAD"] = (head, read("branch", "--show-current"))
+        seen[0, inside, "branches or tags"] = read("for-each-ref", "refs/heads", "refs/tags")
+        seen[0, inside, "stashes"] = read("stash", "list", "--format=%H")      # the ref is only the newest
+        seen[0, inside, "the index"] = index
+        # =dirty: Git would look into a submodule with the filters its config names; it gets its own turn here
+        names = (read("diff", "--no-ext-diff", "--ignore-submodules=dirty", "--name-only", "-z", "HEAD", "--")
+                 if head else read("ls-files", "-z")).split("\0")
+        names += read("ls-files", "--others", "--exclude-standard", "-z").split("\0")
+        names += [e.partition("\t")[2] for e in index.split("\0") if e.startswith("160000 ")]
+        # S and lower case: skip-worktree and assume-unchanged, whose edits diff leaves out
+        names += [e[2:] for e in read("ls-files", "-v", "-z").split("\0") if e[:1] == "S" or e[:1].islower()]
         for name in set(filter(None, names)):
             path = repo / name
             if path.is_dir() and not path.is_symlink():
@@ -175,10 +173,21 @@ def snapshot(root: Path) -> dict[str, Any]:
                 continue
             try:
                 st = path.lstat()
-                seen[inside + name] = (st.st_mode, st.st_size, st.st_mtime_ns)
+                seen[1, inside, name] = (st.st_mode, st.st_size, st.st_mtime_ns)
             except OSError:
-                seen[inside + name] = None
+                seen[1, inside, name] = None
     return seen
+
+
+def changes(before: dict[tuple[int, str, str], Any], after: dict[tuple[int, str, str], Any]) -> list[str]:
+    """What differs between two snapshots, to show a person: branches and the like first, then files."""
+    out = []
+    for key in sorted({**before, **after}):
+        if before.get(key, "") != after.get(key, ""):
+            kind, inside, name = key
+            text = inside + name if kind else name + (f" in {inside}" if inside else "")
+            out.append("".join(c if c.isprintable() else "?" for c in text))
+    return out
 
 
 def in_related_worktree(cwd: Path, path: Path) -> bool:

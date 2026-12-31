@@ -115,12 +115,11 @@ def test_a_snapshot_sees_into_repositories_inside(nested, inner):
     path, before = nested / inner, workbench.snapshot(nested)
 
     def changed():
-        after = workbench.snapshot(nested)
-        return {k for k in {**before, **after} if before.get(k, "") != after.get(k, "")}
+        return set(workbench.changes(before, workbench.snapshot(nested)))
     (path / "x.pyc").write_text("ignored")
     assert not changed()
     git(path, "branch", "new")
-    assert changed() == {f"branches, tags or stash in {inner}/"}
+    assert changed() == {f"branches or tags in {inner}/"}
     git(path, "branch", "-D", "new")
     (path / "notes.txt").write_text("lost\n")
     assert changed() == {f"{inner}/notes.txt"}
@@ -133,7 +132,70 @@ def test_a_submodule_set_to_be_ignored_is_still_looked_into(nested):
     git(nested, "config", "submodule.sub.ignore", "all")
     before = workbench.snapshot(nested)
     (nested / "sub" / "w.txt").write_text("changed\n")
-    assert "sub/w.txt" in workbench.snapshot(nested).keys() - before.keys()
+    assert workbench.changes(before, workbench.snapshot(nested)) == ["sub/w.txt"]
+
+
+def test_a_clean_repository_inside_is_found_from_the_index(nested):
+    (nested / "sub" / "notes.txt").unlink()
+    (nested / "own" / "notes.txt").unlink()
+    git(nested, "add", "own")                                    # a gitlink that .gitmodules does not name
+    git(nested, "commit", "-qm", "own")
+    before = workbench.snapshot(nested)
+    for inner in ("sub", "own"):
+        git(nested / inner, "branch", "new")
+    assert workbench.changes(before, workbench.snapshot(nested)) == ["branches or tags in own/",
+                                                                     "branches or tags in sub/"]
+
+
+def test_a_snapshot_runs_no_filter_of_a_submodule(nested, tmp_path):
+    ran, sub = tmp_path / "ran", nested / "sub"
+    (sub / ".gitattributes").write_text("*.txt filter=own\n")
+    git(sub, "config", "filter.own.clean", f"touch '{ran}'; cat")
+    os.utime(sub / "w.txt", (1, 1))
+    workbench.snapshot(nested)
+    assert not ran.exists()
+
+
+def test_a_snapshot_sees_what_status_does_not_tell(repo):
+    for text in ("three\n", "four\n"):
+        (repo / "a.txt").write_text(text)
+        git(repo, "stash", "-q")
+    (repo / "HEAD").write_text("a file, not the revision\n")
+    (repo / "later.txt").write_text("x\n")
+    before = workbench.snapshot(repo)
+    git(repo, "stash", "drop", "-q", "stash@{1}")
+    assert workbench.changes(before, workbench.snapshot(repo)) == ["stashes"]
+    before = workbench.snapshot(repo)
+    git(repo, "add", "-N", "later.txt")
+    assert workbench.changes(before, workbench.snapshot(repo)) == ["the index"]
+    git(repo, "update-index", "--skip-worktree", "a.txt")
+    before = workbench.snapshot(repo)
+    (repo / "a.txt").write_text("a local edit\n")
+    for i in range(10):
+        (repo / f"A{i}.txt").write_text("x")
+    git(repo, "branch", "new")
+    changed = workbench.changes(before, workbench.snapshot(repo))
+    assert changed[0] == "branches or tags" and "a.txt" in changed
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="the file system takes only Unicode names")
+def test_a_snapshot_sees_a_file_whose_name_is_not_utf_8(repo):
+    path = os.fsencode(repo) + b"/caf\xe9.txt"
+    with open(path, "wb") as f:
+        f.write(b"work")
+    before = workbench.snapshot(repo)
+    with open(path, "wb"):
+        pass
+    assert workbench.changes(before, workbench.snapshot(repo)) == ["caf?.txt"]
+
+
+def test_a_snapshot_of_a_repository_without_a_commit(tmp_path):
+    git(tmp_path, "init", "-q")
+    (tmp_path / "a.txt").write_text("a\n")
+    git(tmp_path, "add", "a.txt")
+    before = workbench.snapshot(tmp_path)
+    (tmp_path / "a.txt").write_text("lost it\n")
+    assert workbench.changes(before, workbench.snapshot(tmp_path)) == ["a.txt"]
 
 
 def test_a_review_goes_on_without_the_check_when_the_state_cannot_be_read(repo, monkeypatch):
@@ -172,7 +234,7 @@ def test_a_review_cut_short_by_a_limit_is_not_a_report(repo, monkeypatch):
     try:
         drv.send("/review-commit\r")
         wait_until(lambda: "The review did not finish" in drv.out, what="the refusal")
-        assert "changed during the review" in drv.out
+        assert "changed during the review: a.txt" in " ".join(drv.out.split())
         assert "stopped_max_turns" in drv.out and "The model will see" not in drv.out
     finally:
         drv.quit()

@@ -2686,7 +2686,7 @@ class Interactive:
     def review_commit(self, arg: str) -> None:
         """A review by a session that has seen nothing of this conversation: a process of its own (`otto -p`), on
         the same model and connection. Its report is shown here and shared with the model, as `!command` is."""
-        from otto.workbench import WorkbenchError, read_git, snapshot
+        from otto.workbench import WorkbenchError, changes, read_git, snapshot
         root = session.git_root(self.cwd) or self.cwd
         ref, focus = (arg.split(None, 1) + ["", ""])[:2]
         ref = ref or "HEAD"
@@ -2723,8 +2723,7 @@ class Interactive:
         got = self.run_watched(line, f"Reviewing {sha[:10]} in a new session")
         if before is not None:            # it was told not to, which is no guarantee; said however the review ended
             try:
-                after = snapshot(root)
-                changed = sorted(k for k in {**before, **after} if before.get(k, "") != after.get(k, ""))
+                changed = changes(before, snapshot(root))
             except (WorkbenchError, OSError):
                 changed = ["Git cannot read this repository as before"]
             if changed:
