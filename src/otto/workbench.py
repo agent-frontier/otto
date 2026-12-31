@@ -130,6 +130,57 @@ def read_git(cwd: Path, *args: str, timeout: int = 20, names: list[str] | None =
     return run(cwd, [*GIT, *READ_ONLY, *no_filters(names), *args], timeout)
 
 
+def snapshot(root: Path) -> dict[str, Any]:
+    """What a process told to change nothing could have changed, by name: HEAD, branches, tags, stashes, the index and
+    uncommitted files, here and in every repository inside. Files by size and time: status says only that one is
+    modified, and says the same after its contents were lost. Raises WorkbenchError when it would be incomplete."""
+    def read(repo: Path, *args: str) -> str:
+        out = read_git(repo, *args)
+        require(len(out) < 1_000_000, "there are too many changed files to compare", 409)      # where run() cuts
+        return out
+
+    root, seen, todo = root.resolve(), {}, [root.resolve()]
+    visited: set[Path] = set()
+    while todo:
+        repo = todo.pop()
+        if repo in visited:
+            continue
+        visited.add(repo)
+        inside = "" if repo == root else f"{repo.relative_to(root)}/"
+        where = f" in {inside}" if inside else ""
+        try:
+            head = read(repo, "rev-parse", "--verify", "--quiet", "HEAD")
+        except WorkbenchError:
+            head = ""                                            # no commit yet
+        seen["HEAD" + where] = (head, read(repo, "branch", "--show-current"))
+        seen["branches, tags or stash" + where] = read(repo, "for-each-ref", "refs/heads", "refs/tags", "refs/stash")
+        # =none: a submodule's own settings may hide what changed in it
+        diff = ["diff", "--no-ext-diff", "--ignore-submodules=none"]
+        seen["the index" + where] = read(repo, *(
+            [*diff, "--cached", "--raw", "HEAD"] if head else ["ls-files", "--stage"]))
+        names = (read(repo, *([*diff, "--name-only", "-z", "HEAD"] if head else ["ls-files", "-z"]))
+                 + read(repo, "ls-files", "--others", "--exclude-standard", "-z")).split("\0")
+        if (repo / ".gitmodules").is_file():                     # a clean submodule is in neither list
+            try:
+                found = read(repo, "config", "-z", "-f", ".gitmodules", "--get-regexp", r"^submodule\..*\.path$")
+                names += [entry.partition("\n")[2] for entry in found.split("\0")]
+            except WorkbenchError:
+                pass                                             # it names none
+        for name in set(filter(None, names)):
+            path = repo / name
+            if path.is_dir() and not path.is_symlink():
+                # its own time is no evidence: an ignored file made in it changes that too
+                if (path / ".git").exists() and path.resolve().is_relative_to(root):
+                    todo.append(path.resolve())
+                continue
+            try:
+                st = path.lstat()
+                seen[inside + name] = (st.st_mode, st.st_size, st.st_mtime_ns)
+            except OSError:
+                seen[inside + name] = None
+    return seen
+
+
 def in_related_worktree(cwd: Path, path: Path) -> bool:
     """Allow a resolved reply file only in another live, registered worktree of cwd's repository."""
     def identity(folder: Path) -> tuple[Path, Path] | None:

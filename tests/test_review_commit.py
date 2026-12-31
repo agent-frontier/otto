@@ -10,7 +10,7 @@ import time
 import pytest
 
 from fakes import FakeResponses, call, say
-from otto import session
+from otto import session, workbench
 from pty_driver import Pty, environment
 from repl_driver import Driver, wait_until
 
@@ -86,6 +86,65 @@ def test_a_reviewer_that_changes_something_is_reported(repo, act):
         drv.send("/review-commit\r")
         wait_until(lambda: "The model will see the report" in drv.out, what="the report")
         assert "changed during the review" in drv.out
+    finally:
+        drv.quit()
+        srv.close()
+
+
+@pytest.fixture
+def nested(repo, tmp_path):
+    """A repository with a submodule and an untracked repository inside, both with a commit."""
+    for path in (tmp_path / "lib", repo / "own"):
+        path.mkdir()
+        git(path, "init", "-q")
+        git(path, "config", "user.name", "t")
+        git(path, "config", "user.email", "t@example.com")
+        (path / "w.txt").write_text("w\n")
+        (path / ".gitignore").write_text("*.pyc\n")
+        git(path, "add", ".")
+        git(path, "commit", "-qm", "one")
+    git(repo, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(tmp_path / "lib"), "sub")
+    git(repo, "commit", "-qm", "sub")
+    for path in (repo / "sub", repo / "own"):
+        (path / "notes.txt").write_text("untracked work\n")
+    return repo
+
+
+@pytest.mark.parametrize("inner", ["sub", "own"])
+def test_a_snapshot_sees_into_repositories_inside(nested, inner):
+    path, before = nested / inner, workbench.snapshot(nested)
+
+    def changed():
+        after = workbench.snapshot(nested)
+        return {k for k in {**before, **after} if before.get(k, "") != after.get(k, "")}
+    (path / "x.pyc").write_text("ignored")
+    assert not changed()
+    git(path, "branch", "new")
+    assert changed() == {f"branches, tags or stash in {inner}/"}
+    git(path, "branch", "-D", "new")
+    (path / "notes.txt").write_text("lost\n")
+    assert changed() == {f"{inner}/notes.txt"}
+    before = workbench.snapshot(nested)
+    git(path, "add", "notes.txt")
+    assert f"the index in {inner}/" in changed()
+
+
+def test_a_submodule_set_to_be_ignored_is_still_looked_into(nested):
+    git(nested, "config", "submodule.sub.ignore", "all")
+    before = workbench.snapshot(nested)
+    (nested / "sub" / "w.txt").write_text("changed\n")
+    assert "sub/w.txt" in workbench.snapshot(nested).keys() - before.keys()
+
+
+def test_a_review_goes_on_without_the_check_when_the_state_cannot_be_read(repo, monkeypatch):
+    def fail(root):
+        raise workbench.WorkbenchError("no luck")
+    monkeypatch.setattr(workbench, "snapshot", fail)
+    drv, srv = start(repo, lambda body: [say("PASS")])
+    try:
+        drv.send("/review-commit\r")
+        wait_until(lambda: "The model will see the report" in drv.out, what="the report")
+        assert "no luck" in drv.out and "changed during the review" not in drv.out
     finally:
         drv.quit()
         srv.close()

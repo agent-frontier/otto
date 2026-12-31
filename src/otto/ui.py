@@ -2686,31 +2686,8 @@ class Interactive:
     def review_commit(self, arg: str) -> None:
         """A review by a session that has seen nothing of this conversation: a process of its own (`otto -p`), on
         the same model and connection. Its report is shown here and shared with the model, as `!command` is."""
-        from otto.workbench import WorkbenchError, read_git
-
+        from otto.workbench import WorkbenchError, read_git, snapshot
         root = session.git_root(self.cwd) or self.cwd
-
-        def state() -> tuple[Any, ...]:
-            """Branches, index and uncommitted files. The files by size and time: status says only that one is
-            modified, and says the same after its contents were lost."""
-            names = (read_git(root, "diff", "--name-only", "-z", "HEAD")
-                     + read_git(root, "ls-files", "--others", "--exclude-standard", "-z")).split("\0")
-            files, todo = [], [root / name for name in names if name]
-            while todo:
-                path = todo.pop()
-                if path.is_dir() and not path.is_symlink() and (path / ".git").exists():
-                    # a submodule or a repository inside this one: Git names only its directory
-                    inside = read_git(path, "ls-files", "--cached", "--others", "--exclude-standard", "-z")
-                    todo += [path / name for name in set(inside.split("\0")) if name]
-                try:
-                    st = path.lstat()
-                    files.append((str(path), st.st_mode, st.st_size, st.st_mtime_ns))
-                except OSError:
-                    files.append((str(path), 0, 0, 0))
-            files.sort()
-            return (read_git(root, "rev-parse", "HEAD"), read_git(root, "rev-parse", "--symbolic-full-name", "HEAD"),
-                    read_git(root, "for-each-ref", "refs/heads", "refs/tags", "refs/stash"),
-                    read_git(root, "diff", "--cached", "--raw", "HEAD"), files)
         ref, focus = (arg.split(None, 1) + ["", ""])[:2]
         ref = ref or "HEAD"
         try:
@@ -2719,16 +2696,16 @@ class Interactive:
         except WorkbenchError:
             self.say(f"No commit {ref} here. /review-commit [COMMIT] [what to look at]; without a commit, HEAD.", "err")
             return
-        try:
-            before = state()
-        except WorkbenchError as exc:
-            self.say(f"Could not record the state of the repository, so no review was started: {exc}", "err")
-            return
         problem = session.credentials_problem(self.agent.cfg)
         if problem:
             self.say(problem, "err")
             return
         same = {k: self.agent.cfg[k] for k in CONNECTION_KEYS if k in self.agent.cfg}
+        before = None
+        try:
+            before = snapshot(root)
+        except (WorkbenchError, OSError) as exc:
+            self.say(f"Otto will not be able to tell whether this review changes anything: {exc}", "warn")
         d = session.create(self.cwd, interactive=False, overrides={**same, **self.permissions()})
         session.set_title(d, f"Review of {sha[:10]}")
         # `git show` prints no diff for a clean merge, which would read as an empty change
@@ -2744,12 +2721,15 @@ class Interactive:
         line = (f"exec {shlex.join([*otto, '--resume', d.name, '-p', '-'])} "
                 f"< {shlex.quote(str(d / 'review-task.md'))} > {shlex.quote(str(report))}")
         got = self.run_watched(line, f"Reviewing {sha[:10]} in a new session")
-        try:
-            changed = state() != before
-        except WorkbenchError:
-            changed = True
-        if changed:       # it was told not to, which is no guarantee; said first, however the review ended
-            self.say("Branches or uncommitted files changed during the review; look at `git status`.", "warn")
+        if before is not None:            # it was told not to, which is no guarantee; said however the review ended
+            try:
+                after = snapshot(root)
+                changed = sorted(k for k in {**before, **after} if before.get(k, "") != after.get(k, ""))
+            except (WorkbenchError, OSError):
+                changed = ["Git cannot read this repository as before"]
+            if changed:
+                more = f" and {len(changed) - 8} more" if len(changed) > 8 else ""
+                self.say(f"Something changed during the review: {', '.join(changed[:8])}{more}", "warn")
         if got is None:
             self.say(f"Review stopped; nothing was shared. Its session is {d.name}.", "warn")
             return
