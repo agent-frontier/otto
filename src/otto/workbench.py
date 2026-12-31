@@ -75,18 +75,22 @@ def all_records(trash: bool = False) -> list[dict]:
 
 
 def run(cwd: Path, args: list[str], timeout: int = 20, exact: bool = False) -> str:
-    """The output of a command; *exact*: all of it, with names that are not UTF-8 still usable as paths."""
+    """The output of a command; *exact*: all of it, unchanged, so that any file name in it is usable as a path."""
+    # bytes when exact: text mode would also turn a carriage return in a name into a newline
+    text: dict[str, Any] = {} if exact else {"encoding": "utf-8", "errors": "replace"}
     try:
-        result = subprocess.run(args, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True,
-                                encoding="utf-8", errors="surrogateescape" if exact else "replace", timeout=timeout,
+        result = subprocess.run(args, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout, **text,
                                 env={**{k: v for k, v in os.environ.items() if not k.startswith("GIT_")},
                                      "GIT_LITERAL_PATHSPECS": "1", "GIT_TERMINAL_PROMPT": "0"})
     except subprocess.TimeoutExpired:
         raise WorkbenchError("The operation timed out. Check the terminal before trying it again.", 409) from None
     except OSError:
         raise WorkbenchError(f"Could not start {args[0]}. Is it installed?", 409) from None
-    require(result.returncode == 0, (result.stderr or result.stdout or "The operation failed.")[-4000:], 409)
-    return result.stdout if exact else result.stdout[:1_000_000]
+    problem = result.stderr or result.stdout or "The operation failed."
+    if isinstance(problem, bytes):
+        problem = problem.decode("utf-8", "replace")
+    require(result.returncode == 0, problem[-4000:], 409)
+    return result.stdout.decode("utf-8", "surrogateescape") if exact else result.stdout[:1_000_000]
 
 
 GIT = [*session.GIT, "-c", "credential.interactive=false"]
@@ -134,8 +138,9 @@ def read_git(cwd: Path, *args: str, timeout: int = 20, names: list[str] | None =
 
 def snapshot(root: Path) -> dict[tuple[int, str, str], Any]:
     """What a process told to change nothing could have changed: HEAD, branches, tags, stashes, the index and
-    uncommitted files, here and in every repository inside; compare two with changes(). Files by size and time: status
-    says only that one is modified, and says the same after its contents were lost."""
+    files that are not ignored, here and in every repository inside; compare two with changes(). Every file by size
+    and time, not what diff or status lists: those say the same of a modified file after its contents were lost, fold
+    a deletion into a rename, and leave out files marked as unchanged."""
     root = root.resolve()
     seen: dict[tuple[int, str, str], Any] = {}
     todo, visited = [root], set()
@@ -155,24 +160,24 @@ def snapshot(root: Path) -> dict[tuple[int, str, str], Any]:
         index = read("ls-files", "--stage", "-z")
         seen[0, inside, "HEAD"] = (head, read("branch", "--show-current"))
         seen[0, inside, "branches or tags"] = read("for-each-ref", "refs/heads", "refs/tags")
-        seen[0, inside, "stashes"] = read("stash", "list", "--format=%H")      # the ref is only the newest
+        # the ref is only the newest; the list is empty when its reflog has expired
+        seen[0, inside, "stashes"] = (read("for-each-ref", "refs/stash"), read("stash", "list", "--format=%H"))
         seen[0, inside, "the index"] = index
-        # =dirty: Git would look into a submodule with the filters its config names; it gets its own turn here
-        names = (read("diff", "--no-ext-diff", "--ignore-submodules=dirty", "--name-only", "-z", "HEAD", "--")
-                 if head else read("ls-files", "-z")).split("\0")
+        names = [e.partition("\t")[2] for e in index.split("\0")]
         names += read("ls-files", "--others", "--exclude-standard", "-z").split("\0")
-        names += [e.partition("\t")[2] for e in index.split("\0") if e.startswith("160000 ")]
-        # S and lower case: skip-worktree and assume-unchanged, whose edits diff leaves out
-        names += [e[2:] for e in read("ls-files", "-v", "-z").split("\0") if e[:1] == "S" or e[:1].islower()]
+        files = set()
         for name in set(filter(None, names)):
             path = repo / name
-            if path.is_dir() and not path.is_symlink():
-                # its own time is no evidence: an ignored file made in it changes that too
-                if (path / ".git").exists() and path.resolve().is_relative_to(root):
+            if not path.is_dir() or path.is_symlink():
+                files.add(name)
+            elif (path / ".git").exists():
+                if path.resolve().is_relative_to(root):
                     todo.append(path.resolve())
-                continue
+            else:                                        # a submodule that is not set up: Git lists nothing in it
+                files.update((Path(top) / f).relative_to(repo).as_posix() for top, _, fs in os.walk(path) for f in fs)
+        for name in files:
             try:
-                st = path.lstat()
+                st = (repo / name).lstat()
                 seen[1, inside, name] = (st.st_mode, st.st_size, st.st_mtime_ns)
             except OSError:
                 seen[1, inside, name] = None

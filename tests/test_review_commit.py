@@ -178,9 +178,47 @@ def test_a_snapshot_sees_what_status_does_not_tell(repo):
     assert changed[0] == "branches or tags" and "a.txt" in changed
 
 
+def test_a_snapshot_sees_a_deletion_that_looks_like_a_rename(repo):
+    (repo / "b.txt").write_text((repo / "a.txt").read_text())
+    git(repo, "add", "b.txt")
+    before = workbench.snapshot(repo)
+    (repo / "a.txt").unlink()
+    assert workbench.changes(before, workbench.snapshot(repo)) == ["a.txt"]
+
+
+def test_a_snapshot_sees_a_file_assumed_to_be_unchanged(repo):
+    git(repo, "update-index", "--assume-unchanged", "a.txt")
+    before = workbench.snapshot(repo)
+    (repo / "a.txt").write_text("a local edit\n")
+    assert workbench.changes(before, workbench.snapshot(repo)) == ["a.txt"]
+
+
+def test_a_snapshot_sees_a_stash_without_a_reflog(repo):
+    (repo / "a.txt").write_text("three\n")
+    git(repo, "stash", "-q")
+    git(repo, "reflog", "expire", "--expire=all", "--all")
+    before = workbench.snapshot(repo)
+    git(repo, "update-ref", "-d", "refs/stash")
+    assert workbench.changes(before, workbench.snapshot(repo)) == ["stashes"]
+
+
+def test_a_snapshot_sees_files_in_a_submodule_that_is_not_set_up(nested):
+    git(nested, "submodule", "deinit", "-f", "sub")
+    before = workbench.snapshot(nested)
+    (nested / "sub" / "x").write_text("x")
+    assert workbench.changes(before, workbench.snapshot(nested)) == ["sub/x"]
+
+
+def test_exact_output_is_neither_cut_nor_changed(tmp_path):
+    code = "import sys; sys.stdout.buffer.write(b'a\\r' + b'x' * 1_000_001 + b'\\xe9')"
+    out = workbench.run(tmp_path, [sys.executable, "-c", code], exact=True)
+    assert out[:2] == "a\r" and len(out) == 1_000_004 and os.fsencode(out[-1]) == b"\xe9"
+
+
 @pytest.mark.skipif(sys.platform != "linux", reason="the file system takes only Unicode names")
-def test_a_snapshot_sees_a_file_whose_name_is_not_utf_8(repo):
-    path = os.fsencode(repo) + b"/caf\xe9.txt"
+@pytest.mark.parametrize("name", [b"caf\xe9.txt", b"caf\r.txt"])
+def test_a_snapshot_sees_a_file_with_an_unusual_name(repo, name):
+    path = os.fsencode(repo) + b"/" + name
     with open(path, "wb") as f:
         f.write(b"work")
     before = workbench.snapshot(repo)
