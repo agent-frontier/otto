@@ -750,7 +750,7 @@ def test_a_merge_is_finished_or_says_why_not(repo, did):
     hook.parent.mkdir(exist_ok=True)
     hook.write_text("#!/bin/sh\necho not today >&2\nexit 1\n")
     hook.chmod(0o755)
-    refused(repo, name, "did not finish, so it was undone")
+    refused(repo, name, "did not go through; nothing changed")
     assert not git(repo, "status", "--porcelain")
     hook.unlink()
     assert "Merged" in run(repo, "--merge", name).stdout
@@ -842,7 +842,7 @@ def test_a_merge_out_of_time_says_what_really_happened(repo, did, monkeypatch):
     name, _ = did("echo two > a.txt")
     head = git(repo, "rev-parse", "HEAD")
     slow = hook(repo, "pre-merge-commit", "sleep 4")
-    with pytest.raises(loop.WorkbenchError, match="so it was undone"):
+    with pytest.raises(loop.WorkbenchError, match="nothing changed"):
         loop.merge(name)
     assert git(repo, "rev-parse", "HEAD") == head and not git(repo, "status", "--porcelain")
     slow.unlink()
@@ -862,7 +862,7 @@ def test_ctrl_c_in_a_merge_undoes_it(repo, did, tmp_path):
         wait_until(lambda: (tmp_path / "on").exists(), what="the hook")
         os.killpg(proc.pid, signal.SIGINT)
         _, err = proc.communicate(timeout=20)
-        assert proc.returncode and "so it was undone" in err and "Traceback" not in err
+        assert proc.returncode and "was stopped; nothing changed" in err and "Traceback" not in err
         assert git(repo, "rev-parse", "HEAD") == head and not git(repo, "status", "--porcelain")
     finally:
         proc.kill()
@@ -931,3 +931,151 @@ def test_a_failed_checkout_leaves_no_branch(repo):
     git(repo, "config", "filter.f.required", "true")
     got = run(repo, "--worktree", "--check", "false", "a goal")
     assert got.returncode == 2 and "loop-" not in git(repo, "branch")
+
+
+def test_the_hooks_of_the_folder_run_once_each(repo, did, tmp_path):
+    git(repo, "config", "core.hooksPath", ".hooks")
+    (repo / ".git" / "info" / "exclude").write_text(".hooks\n")
+    (repo / ".hooks").mkdir()
+    for name in ("pre-merge-commit", "commit-msg", "post-merge"):
+        (repo / ".hooks" / name).write_text(f"#!/bin/sh\necho {name} $(pwd) >> {tmp_path}/ran\n")
+        (repo / ".hooks" / name).chmod(0o755)
+    name, _ = did("true")
+    assert "Merged" in run(repo, "--merge", name).stdout
+    lines = [line.split() for line in (tmp_path / "ran").read_text().splitlines()]
+    assert [line[0] for line in lines if line[0] != "commit-msg"] == ["pre-merge-commit", "post-merge"]
+    assert "commit-msg" in [line[0] for line in lines] and lines[-1] == ["post-merge", str(repo)]
+
+
+def test_a_cherry_pick_in_progress_is_left_alone(repo, did):
+    name, _ = did("true")
+    main = git(repo, "branch", "--show-current")
+    git(repo, "switch", "-qc", "side")
+    (repo / "a.txt").write_text("side\n")
+    git(repo, "commit", "-qam", "side")
+    git(repo, "switch", "-q", main)
+    (repo / "a.txt").write_text("mine\n")
+    git(repo, "commit", "-qam", "mine")
+    subprocess.run(["git", "cherry-pick", "side"], cwd=repo, capture_output=True)
+    git(repo, "checkout", "--ours", "a.txt")
+    git(repo, "add", "a.txt")
+    refused(repo, name, "cherry-pick is in progress")
+    assert git(repo, "rev-parse", "CHERRY_PICK_HEAD")
+
+
+def test_what_is_staged_while_a_hook_runs_is_kept(repo, did):
+    name, _ = did("echo two > a.txt")
+    hook(repo, "pre-merge-commit", f"cd {repo}; unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE; echo n > n.txt; "
+                                   "git add n.txt; exit 1")
+    refused(repo, name, "nothing changed")
+    assert (repo / "n.txt").read_text() == "n\n" and git(repo, "status", "--porcelain") == "A  n.txt"
+    assert len(git(repo, "worktree", "list").splitlines()) == 2                   # the temporary one is gone
+
+
+@pytest.mark.parametrize("mark", ["--assume-unchanged", "--skip-worktree"])
+def test_edits_git_does_not_check_are_kept_in_a_renamed_file(repo, did, mark):
+    (repo / "a.txt").write_text("".join(f"line {n}\n" for n in range(20)))
+    git(repo, "commit", "-qam", "long")
+    name, _ = did("echo more >> a.txt")
+    git(repo, "mv", "a.txt", "b.txt")
+    git(repo, "commit", "-qm", "rename")
+    git(repo, "update-index", mark, "b.txt")
+    (repo / "b.txt").write_text("LOCAL\n")
+    got = run(repo, "--merge", name)
+    assert got.returncode == 2 and "b.txt" in got.stderr, got.stdout + got.stderr
+    assert (repo / "b.txt").read_text() == "LOCAL\n"
+
+
+@pytest.mark.parametrize("mark", ["--assume-unchanged", "--skip-worktree"])
+def test_edits_the_loop_hid_from_git_are_merged(repo, did, mark):
+    name, folder = did(f"git update-index {mark} a.txt; echo WORK > a.txt")
+    assert "a.txt" in loop.changed(loop.load(name)[1]["worktree"])
+    assert "Merged" in run(repo, "--merge", name).stdout
+    assert (repo / "a.txt").read_text() == "WORK\n"
+
+
+def slow_files(repo, script):
+    """Git runs *script* for each *.dat file it writes."""
+    git(repo, "config", "filter.slow.smudge", f"sh -c '{script}; cat'")
+    (repo / ".gitattributes").write_text("*.dat filter=slow\n")
+    (repo / "old.dat").write_text("old\n")
+    git(repo, "add", ".")
+    git(repo, "commit", "-qm", "slow")
+
+
+@pytest.mark.parametrize("which", [signal.SIGINT, signal.SIGTERM])
+def test_git_is_not_stopped_while_it_writes_the_merge(repo, did, tmp_path, which):
+    on = tmp_path / "on"
+    slow_files(repo, f"if [ $PWD = {repo} ]; then touch {on}; sleep 2; fi")
+    name, _ = did("echo x > new1.txt; echo y > new2.dat; echo two > a.txt")
+    proc = subprocess.Popen([sys.executable, "-m", "otto", "loop", "--merge", name], cwd=repo, text=True,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
+    try:
+        wait_until(on.exists, what="the checkout")
+        os.killpg(proc.pid, which)
+        out, err = proc.communicate(timeout=20)
+        assert proc.returncode == 0 and "Merged" in out and "not stopped halfway" in err, out + err
+        assert not git(repo, "status", "--porcelain") and (repo / "new2.dat").read_text() == "y\n"
+        assert not (repo / ".git" / "index.lock").exists()
+    finally:
+        proc.kill()
+
+
+def test_a_loop_stopped_while_its_folder_is_made_leaves_nothing(repo, tmp_path):
+    on = tmp_path / "on"
+    slow_files(repo, f"touch {on}; sleep 5")
+    proc = subprocess.Popen([sys.executable, "-m", "otto", "loop", "--worktree", "--check", "false", "a goal"],
+                            cwd=repo, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
+    try:
+        wait_until(on.exists, what="the checkout")
+        proc.terminate()
+        _, err = proc.communicate(timeout=20)
+        assert proc.returncode == 130 and "Traceback" not in err, err
+        assert len(git(repo, "worktree", "list").splitlines()) == 1 and "loop-" not in git(repo, "branch")
+    finally:
+        proc.kill()
+
+
+def test_the_printed_undo_works_from_anywhere_and_keeps_later_commits(repo, did, tmp_path):
+    name, _ = did("echo two > a.txt")
+    text = run(repo, "--merge", name).stdout
+    (repo / "later.txt").write_text("later\n")
+    git(repo, "add", ".")
+    git(repo, "commit", "-qm", "later")
+    undo = next(line for line in text.splitlines() if line.startswith("Undo")).split(": ", 1)[1]
+    subprocess.run(undo + " --no-edit", shell=True, cwd=tmp_path, check=True, capture_output=True)
+    assert (repo / "a.txt").read_text() == "one\n" and (repo / "later.txt").exists()
+
+
+def test_a_folder_that_cannot_be_read_is_not_called_unchanged(repo, monkeypatch, capsys):
+    def fail(own):
+        raise loop.WorkbenchError("the filter failed")
+    monkeypatch.setattr(loop, "changed", fail)
+    monkeypatch.chdir(repo)
+    srv = serve(worker("echo x > new.txt"))
+    try:
+        loop.main(repo, goal="a goal", check="test -e new.txt", review=False, most=1, resume=None,
+                  overrides={}, worktree=True)
+        out = capsys.readouterr().out
+        assert "Changed there: Git could not tell: the filter failed" in out, out
+    finally:
+        srv.close()
+
+
+def test_new_files_outside_a_sparse_checkout_are_merged(repo, did):
+    (repo / "in").mkdir()
+    (repo / "in" / "x").write_text("x\n")
+    git(repo, "add", ".")
+    git(repo, "commit", "-qm", "in")
+    git(repo, "sparse-checkout", "set", "in")
+    name, _ = did("mkdir -p out; echo x > out/new.txt")
+    got = run(repo, "--merge", name)
+    assert "Merged" in got.stdout, got.stderr
+    assert git(repo, "show", "HEAD:out/new.txt") == "x"
+
+
+def test_a_discard_that_cannot_finish_removes_nothing(repo, did):
+    name, folder = did("git checkout -q --detach; echo x > new.txt")
+    git(repo, "switch", "-q", f"loop-{name}")
+    got = run(repo, "--discard", name)
+    assert got.returncode == 2 and "checked out in" in got.stderr and os.path.exists(f"{folder}/new.txt")

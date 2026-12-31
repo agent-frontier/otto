@@ -2770,13 +2770,18 @@ class Interactive:
         report = self.dir / "loop-report.txt"
         otto = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, "-P", "-m", "otto"]
         line = shlex.join([*otto, "loop", f"--like={self.dir.name}", *options, *(["--", goal] if goal else [])])
-        got = self.run_watched(f"exec {line} > {shlex.quote(str(report))}", "Finishing the loop" if ending else "Looping in new sessions",
+        got = self.run_watched(f"exec {line} > {shlex.quote(str(report))}",
+                               "Finishing the loop" if ending else "Looping in new sessions",
                                grace=10)               # it first stops its own check, which may take a while to end
         text = report.read_text(encoding="utf-8", errors="replace").strip() if report.exists() else ""
         if got is not None and not text:               # it did not start: the reason is on stderr
             self.say("\n".join(got[1].strip().splitlines()[-12:]) or f"The loop failed (exit {got[0]}).", "err")
             return
-        self.say(text or "Loop stopped.", "warn" if got is None or got[0] else "ok")
+        stopped = "Loop stopped."
+        if ending:                                     # what it said on stderr is gone with it
+            stopped = ("Stopped. If Git was already writing a merge into your folder, it finishes that by itself: see "
+                       "git status and git log. Otherwise nothing changed there, and you can run this again.")
+        self.say(text or stopped, "warn" if got is None or got[0] else "ok")
         if text and ending:
             self.share(f"I ended a loop of separate sessions (/loop {arg.strip()}):\n\n{text}", what="this")
         elif text:
