@@ -103,7 +103,7 @@ PERMISSION_KEYS = ("project_instructions",)
 CONNECTION_KEYS = ("provider", "api_base", "api_key_env", "auth", "gateway", "connection_id", "model",
                    "reasoning_effort", "context_window", "max_output_tokens", "request_extra", "service_tier",
                    "model_defaults")
-REVIEW_TASK = """Review commit {sha} (`git show {sha}`) as a careful reviewer who did not write it: bugs, \
+REVIEW_TASK = """Review commit {sha} (`{show}`) as a careful reviewer who did not write it: bugs, \
 missed cases, missing tests, and anything that does not do what it seems to mean, most important first, each with \
 the file and line.
 
@@ -1920,7 +1920,7 @@ class Interactive:
         self.share(f"I ran this command myself:\n$ {command}\n{output.rstrip()}\n[exit {rc}]",
                    " (!! runs without sharing)")
 
-    def share(self, shared: str, hint: str = "") -> None:
+    def share(self, shared: str, hint: str = "", what: str = "this output") -> None:
         """Give the model something to read without asking it for a turn."""
         if self.busy:
             self.agent.queue_message(shared)
@@ -1929,10 +1929,10 @@ class Interactive:
                 self.agent.add_user_context(shared)
             except SessionBusy:
                 self.renderer.notice("The model is working on this session in another Otto window or terminal; "
-                                     "this output was not shared.", "warn")
+                                     f"{what} was not shared.", "warn")
                 return
         later = "at its next step" if self.busy else "with your next message"
-        self.renderer.info(Text(f"The model will see this output {later}{hint}.", style="dim"))
+        self.renderer.info(Text(f"The model will see {what} {later}{hint}.", style="dim"))
 
     def run_watched(self, command: str, label: str, limit: int = 40000) -> tuple[int, str] | None:
         """Run a shell command with a line saying so: (exit code, output), or None when the person stopped it."""
@@ -2688,14 +2688,29 @@ class Interactive:
         the same model and connection. Its report is shown here and shared with the model, as `!command` is."""
         from otto.workbench import WorkbenchError, read_git
 
-        def tree() -> tuple[str, str]:
-            return (read_git(self.cwd, "rev-parse", "HEAD"),
-                    read_git(self.cwd, "status", "--porcelain", "--untracked-files=all"))
-        ref, _, focus = arg.partition(" ")
+        root = session.git_root(self.cwd) or self.cwd
+
+        def state() -> tuple[Any, ...]:
+            """Branches, index and uncommitted files. The files by size and time: status says only that one is
+            modified, and says the same after its contents were lost."""
+            names = (read_git(root, "diff", "--name-only", "-z", "HEAD")
+                     + read_git(root, "ls-files", "--others", "--exclude-standard", "-z")).split("\0")
+            files = []
+            for name in filter(None, names):
+                try:
+                    st = (root / name).lstat()
+                    files.append((name, st.st_mode, st.st_size, st.st_mtime_ns))
+                except OSError:
+                    files.append((name, 0, 0, 0))
+            return (read_git(root, "rev-parse", "HEAD"), read_git(root, "rev-parse", "--symbolic-full-name", "HEAD"),
+                    read_git(root, "for-each-ref", "refs/heads", "refs/tags", "refs/stash"),
+                    read_git(root, "diff", "--cached", "--raw", "HEAD"), files)
+        ref, focus = (arg.split(None, 1) + ["", ""])[:2]
         ref = ref or "HEAD"
         try:
             sha = read_git(self.cwd, "rev-parse", "--verify", "--quiet", "--end-of-options", ref + "^{commit}").strip()
-            before = tree()
+            merge = len(read_git(self.cwd, "rev-list", "--parents", "-n", "1", sha).split()) > 2
+            before = state()
         except WorkbenchError:
             self.say(f"No commit {ref} here. /review-commit [COMMIT] [what to look at]; without a commit, HEAD.", "err")
             return
@@ -2706,7 +2721,8 @@ class Interactive:
         same = {k: self.agent.cfg[k] for k in CONNECTION_KEYS if k in self.agent.cfg}
         d = session.create(self.cwd, interactive=False, overrides={**same, **self.permissions()})
         session.set_title(d, f"Review of {sha[:10]}")
-        task = REVIEW_TASK.format(sha=sha)
+        # `git show` prints no diff for a clean merge, which would read as an empty change
+        task = REVIEW_TASK.format(sha=sha, show=f"git diff {sha}^1 {sha}" if merge else f"git show {sha}")
         if focus.strip():
             task += f"\n\nLook at this in particular: {focus.strip()}"
         (d / "review-task.md").write_text(session.context_block(self.cwd, project=self.trusted()) + task + "\n",
@@ -2723,20 +2739,25 @@ class Interactive:
             return
         rc, activity = got
         text = report.read_text(encoding="utf-8", errors="replace").strip() if report.exists() else ""
-        if rc or not text:
+        # a turn or cost limit and a refusal exit 0 too, with the reason where the report would be
+        status = str(session.info(d).get("meta", {}).get("status"))
+        if rc or not text or status != "idle":
             self.say("\n".join(activity.strip().splitlines()[-12:]), "dim")
-            self.say(f"The review did not finish (exit {rc}); nothing was shared. Its session is {d.name}.", "err")
+            self.say(f"The review did not finish (exit {rc}, {status}); nothing was shared. "
+                     f"Its session is {d.name}.", "err")
             return
         self.renderer.info(Md(text, self.renderer.syntax))
         self.say(f"Commit {sha[:10]}, reviewed by session {d.name} (otto --resume {d.name}).", "dim")
         try:
-            changed = tree() != before
+            changed = state() != before
         except WorkbenchError:
             changed = True
         if changed:                                   # it was told not to, which is no guarantee
-            self.say("HEAD or the working tree changed during the review; look at `git status`.", "warn")
+            self.say("Branches or uncommitted files changed during the review; look at `git status`.", "warn")
+        if text.splitlines()[-1].strip(" *`.") not in ("PASS", "CHANGES-REQUESTED"):
+            self.say("The report does not end in a verdict; do not take it for a PASS.", "warn")
         self.share(f"I had a separate session, which has not seen this conversation, review commit {sha}. "
-                   f"Its report:\n\n{text}")
+                   f"Its report:\n\n{text}", what="the report")
 
     def update(self) -> str | None:
         """Update Otto as `otto update` does. When that changed the installation, leave so that the new one can take

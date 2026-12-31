@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import sys
 import time
 
 import pytest
@@ -50,7 +51,7 @@ def test_the_reviewer_is_new_and_its_report_is_shared(repo):
     try:
         drv.turn("my secret plan")
         drv.send("/review-commit HEAD~1 the locking\r")
-        wait_until(lambda: "The model will see this output" in drv.out, what="the report")
+        wait_until(lambda: "The model will see the report" in drv.out, what="the report")
         first = git(repo, "rev-parse", "HEAD~1")
         review = next(json.dumps(b) for b in srv.requests if is_review(b))
         assert first in review and "in particular: the locking" in review
@@ -65,16 +66,92 @@ def test_the_reviewer_is_new_and_its_report_is_shared(repo):
         srv.close()
 
 
-def test_a_reviewer_that_edits_is_reported(repo):
+@pytest.mark.parametrize("act", ["echo hi > stray.txt", "echo lost > a.txt", "echo lost > notes.txt",
+                                 "git branch -f other HEAD~1", "git checkout -q other"])
+def test_a_reviewer_that_changes_something_is_reported(repo, act):
+    git(repo, "branch", "other")
+    (repo / "a.txt").write_text("my uncommitted work\n")
+    (repo / "notes.txt").write_text("my untracked notes\n")
+
     def answer(body):
-        if is_review(body) and "function_call_output" not in json.dumps(body["input"]):
-            return [call("bash", 1, command="echo hi > stray.txt", description="x")]
+        if "function_call_output" not in json.dumps(body["input"]):
+            return [call("bash", 1, command=act, description="x")]
         return [say("PASS")]
     drv, srv = start(repo, answer)
     try:
         drv.send("/review-commit\r")
-        wait_until(lambda: "The model will see this output" in drv.out, what="the report")
+        wait_until(lambda: "The model will see the report" in drv.out, what="the report")
         assert "changed during the review" in drv.out
+    finally:
+        drv.quit()
+        srv.close()
+
+
+def test_uncommitted_work_left_alone_is_not_reported_and_a_missing_verdict_is(repo):
+    (repo / "a.txt").write_text("my uncommitted work\n")
+    drv, srv = start(repo, lambda body: [say("looks fine to me")])
+    try:
+        drv.send("/review-commit\r")
+        wait_until(lambda: "The model will see the report" in drv.out, what="the report")
+        assert "changed during the review" not in drv.out and "does not end in a verdict" in drv.out
+    finally:
+        drv.quit()
+        srv.close()
+
+
+def test_a_review_cut_short_by_a_limit_is_not_a_report(repo, monkeypatch):
+    drv, srv = start(repo, lambda body: [call("bash", len(srv.requests), command="true", description="x")])
+    create = session.create
+    monkeypatch.setattr(session, "create", lambda cwd, *, interactive, overrides=None, **more: create(
+        cwd, interactive=interactive, overrides={**(overrides or {}), "max_turns": 1}, **more))
+    try:
+        drv.send("/review-commit\r")
+        wait_until(lambda: "The review did not finish" in drv.out, what="the refusal")
+        assert "stopped_max_turns" in drv.out and "The model will see" not in drv.out
+    finally:
+        drv.quit()
+        srv.close()
+
+
+def test_a_merge_is_shown_against_its_first_parent_and_a_focus_may_start_on_a_new_line(repo):
+    git(repo, "checkout", "-qb", "side", "HEAD~1")
+    (repo / "b.txt").write_text("b\n")
+    git(repo, "add", "b.txt")
+    git(repo, "commit", "-qm", "b")
+    git(repo, "merge", "-q", "--no-edit", "-")
+    drv, srv = start(repo, lambda body: [say("PASS")])
+    try:
+        drv.app.review_commit("HEAD\nthe locking")
+        sent, sha = json.dumps(srv.requests[0]["input"]), git(repo, "rev-parse", "HEAD")
+        assert f"git diff {sha}^1 {sha}" in sent and "in particular: the locking" in sent
+    finally:
+        drv.quit()
+        srv.close()
+
+
+def test_it_uses_this_session_s_connection_and_trust(repo):
+    (repo / "AGENTS.md").write_text("RULE-OF-THE-PROJECT\n")
+    session.set_trust(repo, False)
+    srv = FakeResponses([lambda body: [say("PASS")]] * 3)
+    d = session.create(repo, interactive=True, overrides={"api_base": srv.url, "api_key_env": "OPENAI_API_KEY"})
+    session.save_setting("api_base", "http://127.0.0.1:9/v1")              # what a new session would use
+    drv = Driver(d, repo)
+    try:
+        drv.send("/review-commit\r")
+        wait_until(lambda: "The model will see the report" in drv.out, what="the report")
+        assert "RULE-OF-THE-PROJECT" not in json.dumps(srv.requests)
+    finally:
+        drv.quit()
+        srv.close()
+
+
+def test_the_menu_offers_review_before_review_commit(repo):
+    drv, srv = start(repo, lambda body: [say("ok")])
+    try:
+        for typed in ("/rev", "/review"):
+            drv.turn(typed)
+        assert "Review my uncommitted changes" in json.dumps(srv.requests[0]["input"])
+        assert len(srv.requests) == 2 and "in a new session" not in drv.out
     finally:
         drv.quit()
         srv.close()
@@ -127,4 +204,21 @@ def test_esc_stops_the_review_and_the_command_it_runs(repo, tmp_path, isolated_h
         assert "The model will see" not in term.raw
     finally:
         term.close()
+        srv.close()
+
+
+def test_sigterm_ends_a_headless_run_and_its_command(repo, tmp_path, isolated_home):
+    pid = tmp_path / "pid"
+    srv = FakeResponses([[call("bash", 1, command=f"echo $$ > {pid}; sleep 60; true", description="x")]])
+    session.save_setting("api_base", srv.url)
+    proc = subprocess.Popen([sys.executable, "-m", "otto", "-p", "go"], cwd=repo, stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL, env=environment(tmp_path, isolated_home, OPENAI_API_KEY="sk-t"))
+    try:
+        wait_until(lambda: pid.exists() and pid.read_text().strip(), what="the command")
+        proc.terminate()
+        assert proc.wait(15) == 130
+        with pytest.raises(ProcessLookupError):
+            os.kill(int(pid.read_text()), 0)
+    finally:
+        proc.kill()
         srv.close()

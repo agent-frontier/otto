@@ -135,9 +135,10 @@ Otto session with the same model and connection and none of this conversation, a
 /review-commit HEAD~2 look at the locking
 ```
 
-The report ends in PASS or CHANGES-REQUESTED. It is shown in the terminal, and the model you are talking to sees it
+The report should end in PASS or CHANGES-REQUESTED; Otto says so when it does not. It is shown in the terminal, and the model you are talking to sees it
 with your next message, so "fix those" works. Esc stops the review. It is a model run of its own and costs as one. The
-reviewer is told not to change anything, but nothing prevents it; Otto says so if HEAD or the working tree changed.
+reviewer is told not to change anything, but nothing prevents it; Otto says so if branches, tags or
+uncommitted files changed meanwhile.
 The command is in the terminal interface only.
 
 A word after `/` that is no command is not sent to the model: Otto says so and offers the closest one.
