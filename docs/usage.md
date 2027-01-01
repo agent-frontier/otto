@@ -187,7 +187,7 @@ there, so the check may have to install what it needs.
 
 When the loop is done, it commits its work on that branch and prints the command that takes it in: `git merge loop-ID`,
 in your folder, whenever you are ready. Otto does not merge for you. If something could not be committed (a hook refused
-it, say), it tells you so instead. Files Git ignores are not committed.
+it, say), it tells you so instead and exits with 1. Files Git ignores are not committed; it names them.
 
 `otto loop --discard ID`, or `/loop --discard ID` in a session, removes the folder and the branch, merged or not, with
 anything in them that was not committed.

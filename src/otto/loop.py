@@ -270,7 +270,7 @@ class Loop:
 
 @contextlib.contextmanager
 def alone(d: Path) -> Iterator[None]:
-    """One process at a time on a loop: a merge of half an attempt, or a second resume, would mix up its files."""
+    """One process at a time on a loop: a second resume, or a discard, would pull its files from under it."""
     with (d / "lock").open("w") as f:
         if fcntl:
             try:
@@ -288,7 +288,7 @@ def load(name: str) -> tuple[Path, dict[str, Any]]:
 
 
 def separate(cwd: Path, name: str) -> tuple[Path, dict[str, Any]]:
-    """A worktree for loop *name*: the folder in it that matches *cwd*, and what a merge or a discard needs."""
+    """A worktree for loop *name*: the folder in it that matches *cwd*, and what its end or a discard needs."""
     root = git_root(cwd)
     inside = cwd.resolve().relative_to(root).as_posix()
     try:
@@ -297,9 +297,7 @@ def separate(cwd: Path, name: str) -> tuple[Path, dict[str, Any]]:
             read_git(root, "rev-parse", "--verify", "--quiet", f"HEAD:{inside}")
     except WorkbenchError:
         raise WorkbenchError("--worktree starts from the last commit, and this folder is not in one yet.") from None
-    onto = read_git(root, "branch", "--show-current").strip()
-    require(onto, "--worktree needs a branch to merge into later, and you are on none: git switch -c NAME", 409)
-    own = {"project": str(cwd), "branch": f"loop-{name}", "base": base, "into": str(root), "onto": onto,
+    own = {"project": str(cwd), "branch": f"loop-{name}", "base": base, "into": str(root),
            "git": str(common_dir(root)), "folder": ""}
     try:
         own["folder"] = str(gitflow.new_worktree(cwd, own["branch"], base))
@@ -379,8 +377,19 @@ def left_behind(root: Path, into: Path, base: str) -> list[str]:
     return found
 
 
-def commit(name: str, goal: str, own: dict[str, Any]) -> None:
-    """Commit what a loop that is done left uncommitted, on its own branch: only commits can be merged."""
+def some(names: list[str]) -> str:
+    return ", ".join(names[:20]) + (f" and {len(names) - 20} more" if len(names) > 20 else "")
+
+
+def ignored(root: Path) -> list[str]:
+    """What only the loop's folder has, and no commit will: a goal can be met by a file Git ignores."""
+    names = read_git(root, "ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "-z", exact=True)
+    return ["".join(c if c.isprintable() else "?" for c in n) for n in names.split("\0") if n]
+
+
+def commit(name: str, goal: str, own: dict[str, Any]) -> bool:
+    """Commit what a loop that is done left uncommitted, on its own branch: only commits can be merged. False when the
+    branch has nothing new."""
     root = Path(own["folder"])
     on = read_git(root, "branch", "--show-current").strip()
     require(on == own["branch"], f"The folder is on {on or 'no branch'} now.")
@@ -393,6 +402,10 @@ def commit(name: str, goal: str, own: dict[str, Any]) -> None:
         subject = " ".join(goal.split())
         subject = subject if len(subject) <= 72 else subject[:71] + "…"
         git(root, "commit", "-m", subject, "-m", f"By otto loop {name}.", timeout=600)           # hooks may run tests
+        left = [row[3:] for row in
+                git(root, "status", "--porcelain=v1", "--untracked-files=all", "--no-renames").splitlines()]
+        require(not left, f"Changed again while it was committed, probably by a hook: {some(left)}.")
+    return read_git(root, "rev-list", "--count", f"{own['base']}..refs/heads/{own['branch']}").strip() != "0"
 
 
 def discard(name: str) -> str:
@@ -556,11 +569,12 @@ def start(cwd: Path, d: Path, *, goal: str, check: str, review: bool, most: int,
             files = changed(own)
         except (WorkbenchError, OSError) as exc:
             unread = "Git could not tell: " + (str(exc).strip().splitlines() or ["no reason given"])[0]
+        except KeyboardInterrupt:
+            unread = "not listed, stopped by you"
         if not rc and not state["sessions"] and not files and not unread and discard_unused(own):
             return rc
-        more = f" and {len(files) - 20} more" if len(files) > 20 else ""
         print(f"Its folder: {own['folder']} (branch {own['branch']})\n"
-              f"Changed there: {', '.join(files[:20]) or unread or 'nothing'}{more}")
+              f"Changed there: {some(files) or unread or 'nothing'}")
     if state["sessions"]:
         print(f"Last session: {state['sessions'][-1]} (otto --resume {state['sessions'][-1]})")
     if (d / "notes.md").is_file():
@@ -572,12 +586,17 @@ def start(cwd: Path, d: Path, *, goal: str, check: str, review: bool, most: int,
     elif own:
         try:
             require(not unread, unread)
-            commit(d.name, state["goal"], own)
-            print(f"\nIts work is committed on {own['branch']}. Take it into your folder with Git:\n"
-                  f"git -C {shlex.quote(own['into'])} merge {own['branch']}")
+            if commit(d.name, state["goal"], own):
+                print(f"\nIts work is committed on {own['branch']}. Take it into your folder with Git:\n"
+                      f"git -C {shlex.quote(own['into'])} merge {own['branch']}")
+            else:
+                print(f"\nNothing to merge: {own['branch']} has no new commit.")
+            if only := ignored(Path(own["folder"])):
+                print(f"Ignored by Git, so only in the loop's folder: {some(only)}")
         except (WorkbenchError, OSError, KeyboardInterrupt) as exc:
             print(f"\nIts work is not all committed, so look in its folder before you merge {own['branch']}:\n"
                   f"{str(exc).strip() or 'stopped by you'}")
+            rc = 1                                     # done, but a script must not go on to merge the branch
     if own:
         print(f"Throw it away: otto loop --discard {d.name}")
     return rc

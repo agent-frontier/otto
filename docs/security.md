@@ -18,7 +18,8 @@ boundary around Otto, and inside it every decision is the model's.
   `/undo` uses, the Git panel and header as they open and refresh) without running hooks, content filters, signature
   checks or other commands a repository's own `.git/config` names. A file a filter would have to convert is shown
   as "not checked" instead. Otto's own helper processes start from its installation and do not import code from
-  the folder they run in. Only Git actions you confirm (commit, push, pull, merge) run your hooks and signing.
+  the folder they run in. Only Git actions you confirm (commit, push, pull, merge) run your hooks and signing, and
+  a loop you start with `--worktree`, which makes a worktree and commits there.
 - **A push goes where you confirmed.** The header and the Git panel show the remote branch before you push, and the
   push updates only that branch; if the repository's configuration changed in between, nothing is pushed. A
   repository cannot choose the program run on the other side of a push.

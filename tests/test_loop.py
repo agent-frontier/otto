@@ -648,7 +648,7 @@ def did(repo):
     def go(command, *options):
         servers.append(serve(worker(f"{command}; touch done.txt")))
         got, name, folder = started(repo, *options, "--check", "test -e done.txt", "a goal")
-        assert got.returncode == 0, got.stdout + got.stderr
+        assert got.returncode == ("not all committed" in got.stdout), got.stdout + got.stderr
         return got.stdout, name, folder
     git(repo, "config", "user.name", "t")
     git(repo, "config", "user.email", "t@example.com")
@@ -731,17 +731,13 @@ def test_a_loop_started_in_a_worktree_that_is_gone_can_be_discarded(repo, did, t
         srv.close()
 
 
-def test_what_cannot_be_merged_later_is_refused_at_the_start(repo):
+def test_a_checkout_hook_that_fails_leaves_no_folder(repo):
     hook = repo / ".git" / "hooks" / "post-checkout"
     hook.parent.mkdir(exist_ok=True)
     hook.write_text("#!/bin/sh\nexit 1\n")
     hook.chmod(0o755)
     got = run(repo, "--worktree", "--check", "false", "a goal")
     assert got.returncode == 2 and "hook" in got.stderr
-    hook.unlink()
-    git(repo, "checkout", "-q", "--detach")
-    got = run(repo, "--worktree", "--check", "false", "a goal")
-    assert got.returncode == 2 and "needs a branch" in got.stderr
     assert len(git(repo, "worktree", "list").splitlines()) == 1 and "loop-" not in git(repo, "branch")
 
 
@@ -879,3 +875,44 @@ def test_a_commit_hook_that_refuses_is_explained_and_the_work_kept(repo, did):
     out, _, folder = did("echo x > new.txt")
     assert not_committed(out, "the linter says no"), out
     assert os.path.exists(f"{folder}/new.txt")
+
+
+@pytest.mark.parametrize("script", ["echo tidy > new.txt", "echo made > made.txt"])
+def test_what_a_commit_hook_leaves_behind_is_not_called_committed(repo, did, script):
+    hook(repo, "pre-commit", script)
+    out, _, _ = did("echo x > new.txt")
+    assert not_committed(out, "probably by a hook: " + script.split()[-1]), out
+
+
+def test_work_git_ignores_is_named_and_not_called_committed(repo, did):
+    (repo / ".gitignore").write_text("lib/\ndone.txt\n")
+    git(repo, "add", ".")
+    git(repo, "commit", "-qm", "ignore")
+    out, _, _ = did("mkdir lib; echo x > lib/core.py")
+    assert "Nothing to merge" in out and "git -C" not in out, out
+    assert "only in the loop's folder: done.txt, lib/" in out
+    out, _, _ = did("mkdir lib; echo x > lib/core.py; echo x > new.txt")
+    assert "is committed on" in out and "only in the loop's folder: done.txt, lib/" in out, out
+
+
+def test_a_loop_can_start_on_a_detached_head(repo, did):
+    git(repo, "checkout", "-q", "--detach")
+    out, name, _ = did("echo x > new.txt")
+    assert "is committed on" in out
+    git(repo, "merge", "-q", f"loop-{name}")
+    assert (repo / "new.txt").exists()
+
+
+def test_ctrl_c_in_the_final_report_still_says_where_the_work_is(repo, monkeypatch, capsys):
+    def stop(own):
+        raise KeyboardInterrupt
+    monkeypatch.setattr(loop, "changed", stop)
+    monkeypatch.chdir(repo)
+    srv = serve(worker("echo x > new.txt"))
+    try:
+        rc = loop.main(repo, goal="a goal", check="test -e new.txt", review=False, most=1, resume=None,
+                       overrides={}, worktree=True)
+        out = capsys.readouterr().out
+        assert rc == 1 and "Its folder: " in out and "--discard" in out and "not all committed" in out, out
+    finally:
+        srv.close()
