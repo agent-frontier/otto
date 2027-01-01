@@ -435,9 +435,7 @@ def merge(name: str) -> str:
         done = gitflow.merge_back(root, into)
         note = done["note"]
         state["merges"] = [*state.get("merges", []), done["commit"]]
-        temporary = d / "loop.json.tmp"
-        temporary.write_text(json.dumps(state, indent=1, ensure_ascii=False), encoding="utf-8")
-        os.replace(temporary, d / "loop.json")
+        session._atomic_write_json(d / "loop.json", state)
     return (f"{note}\n\n" if note else "") + (
             f"Merged {on} into {now} in {into}.\n"
             f"Undo it with a new commit: git -C {shlex.quote(str(into))} revert -m 1 {done['commit'][:12]}\n"

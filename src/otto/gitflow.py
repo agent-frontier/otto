@@ -452,5 +452,6 @@ def merge_back(worktree: Path, into: Path | None = None) -> dict[str, Any]:
             f"The merge into {target} {what}, and was not undone, for more than the merge is changed in {main} or only "
             "part of it was written. See git status there. To finish it: git commit. To drop it, with everything that "
             f"is staged: git reset --merge {before[:12]}\n\n{problem or out}", 409)
-    note = f"The merge is made, but Git did not end well after it: {problem}" if problem else ""      # a post-merge hook
+    # a post-merge hook
+    note = f"The merge is made, but Git did not end well after it: {problem}" if problem else ""
     return {"output": out, "into": target, "main": str(main), "branch": branch, "commit": now, "note": note}
