@@ -378,21 +378,31 @@ def merged(main: Path, before: str, tip: str, names: tuple[str, str], sign: bool
         shutil.rmtree(place, ignore_errors=True)
 
 
-def put_back(main: Path, before: str, commit: str, was: str) -> bool:
-    """After a merge that did not end: whether *main* is as it *was*, if need be by undoing it. Undone only when all
-    that is there is exactly that merge, for a reset would also take what the person or a hook staged meanwhile."""
-    try:
-        if _try(main, "rev-parse", "HEAD") != before:
-            return False
-        if git(main, "status", "--porcelain=v1", "--untracked-files=all") == was:
-            return not _try(main, "rev-parse", "--verify", "--quiet", "MERGE_HEAD")
-        rows = git(main, "status", "--porcelain=v1", "--untracked-files=no").splitlines()
-        if read_git(main, "diff-index", "--cached", "--name-only", commit).strip() or any(r[1] != " " for r in rows):
-            return False
-        git(main, "reset", "--merge", before, timeout=120)
-        return git(main, "status", "--porcelain=v1", "--untracked-files=all") == was
-    except WorkbenchError:
-        return False
+def merge_commit(main: Path, before: str, tip: str) -> str:
+    """The commit since *before* that merged *tip*: not always HEAD, for a post-merge hook may commit too."""
+    for row in read_git(main, "rev-list", "--reverse", "--merges", "--parents", f"{before}..HEAD").splitlines():
+        commit, *parents = row.split()
+        if tip in parents[1:]:
+            return commit
+    return _try(main, "rev-parse", "HEAD")
+
+
+def unfinished(main: Path, target: str, problem: str) -> str:
+    """What a merge that was not made left in *main*. Nothing is undone here: a reset could take what the person or a
+    hook wrote there meanwhile. Git's own ways on are named, and none that would move the branch."""
+    if _try(main, "rev-parse", "--verify", "--quiet", "MERGE_HEAD"):
+        text = (f"The merge into {target} is not finished: a hook refused it, or it was stopped. Its changes are "
+                f"staged in {main}. To finish it there: git commit. To drop it, with all that is staged: git merge --abort "
+                "(if a hook edited the same files, git add them first).")
+    elif read_git(main, "diff-index", "--cached", "--name-only", "HEAD").strip():
+        # stopped in the first hook: Git has not noted yet that this is a merge, and git commit would not make one
+        text = (f"The merge into {target} was stopped before it was made. Its changes are staged in {main}. To drop "
+                "them, with all that is staged: git reset --merge. Then merge again.")
+    elif git(main, "status", "--porcelain=v1", "--untracked-files=no").strip():
+        text = f"The merge into {target} was not made, and {main} has uncommitted changes: see git status there."
+    else:
+        text = f"The merge into {target} was not made, and {main} has no uncommitted changes. Merge again."
+    return f"{text}\n\n{problem}"
 
 
 def merge_back(worktree: Path, into: Path | None = None) -> dict[str, Any]:
@@ -418,6 +428,9 @@ def merge_back(worktree: Path, into: Path | None = None) -> dict[str, Any]:
                 f"A {what} is in progress in {main}. Finish or abort it first.", 409)
     before = _try(main, "rev-parse", "HEAD")
     tip = _try(root, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}")          # a tag may have its name
+    if _try(main, "rev-list", "--count", f"HEAD..{tip}") == "0":
+        return {"output": "Already up to date.", "into": target, "main": str(main), "branch": branch, "commit": before,
+                "note": ""}
     hooked = asks_hooks(main)
     commit = merged(main, before, tip, (branch, target), sign=not hooked)
     lost = in_the_way(main, commit)
@@ -426,12 +439,14 @@ def merge_back(worktree: Path, into: Path | None = None) -> dict[str, Any]:
                       f"{', '.join(lost[:8])}{more}. Move them away, then merge again.", 409)
     require((_try(main, "rev-parse", "HEAD"), _try(main, "branch", "--show-current")) == (before, target),
             f"{main} got a new commit or another branch meanwhile; nothing changed there. Merge again.", 409)
-    was = git(main, "status", "--porcelain=v1", "--untracked-files=all")
+
+    empty = not read_git(main, "diff-tree", "-r", "--name-only", before, commit).strip()
 
     def written() -> bool:
-        """Git has all files and its index in place, and is at most still in a hook."""
+        """Git has all files in place, and is at most still in a hook: it writes its index after the files."""
         try:
-            return not read_git(main, "diff-index", "--cached", "--name-only", commit).strip()
+            return (empty or bool(read_git(main, "diff-index", "--cached", "--name-only", "HEAD").strip())
+                    or _try(main, "rev-list", "--count", f"HEAD..{tip}") == "0")
         except WorkbenchError:
             return False
     how = [*MERGE, "-m", f"Merge branch '{branch}' into {target}", tip] if hooked else [
@@ -443,15 +458,9 @@ def merge_back(worktree: Path, into: Path | None = None) -> dict[str, Any]:
         raise
     except (WorkbenchError, KeyboardInterrupt) as exc:
         problem = str(exc) or "Stopped by you."
-    now = _try(main, "rev-parse", "HEAD")
-    if now == before or _try(main, "rev-list", "--count", f"HEAD..{tip}") != "0":
-        what = "was stopped" if problem == "Stopped by you." else "did not go through"
-        if put_back(main, before, commit, was):
-            raise WorkbenchError(f"The merge into {target} {what}; nothing changed in {main}.\n\n{problem or out}", 409)
-        raise WorkbenchError(
-            f"The merge into {target} {what}, and was not undone, for more than the merge is changed in {main} or only "
-            "part of it was written. See git status there. To finish it: git commit. To drop it, with everything that "
-            f"is staged: git reset --merge {before[:12]}\n\n{problem or out}", 409)
+    if _try(main, "rev-list", "--count", f"HEAD..{tip}") != "0":
+        raise WorkbenchError(unfinished(main, target, problem or out), 409)
     # a post-merge hook
     note = f"The merge is made, but Git did not end well after it: {problem}" if problem else ""
-    return {"output": out, "into": target, "main": str(main), "branch": branch, "commit": now, "note": note}
+    return {"output": out, "into": target, "main": str(main), "branch": branch,
+            "commit": merge_commit(main, before, tip), "note": note}

@@ -379,13 +379,25 @@ def left_behind(root: Path, into: Path, base: str) -> list[str]:
     return found
 
 
-def taken_back(into: Path, commit: str, base: str) -> str:
-    """The commit that reverted *commit* and was not reverted itself, if there is one."""
-    for later in read_git(into, "log", "--format=%H", "--fixed-strings", f"--grep=This reverts commit {commit}",
-                          f"{base}..HEAD").split():
-        if not taken_back(into, later, base):
-            return later
-    return ""
+def taken_back(into: Path, base: str, branch: str) -> tuple[str, str] | None:
+    """A commit of the loop, or a merge of one, that was reverted in *into*, and the revert. However it was merged: by
+    us, by hand or from the web page. Reverts on the loop's own branch are its work and do not count."""
+    tip = f"refs/heads/{branch}"
+    own = set(read_git(into, "rev-list", f"{base}..{tip}").split())
+    rows = [r.split() for r in read_git(into, "rev-list", "--parents", "HEAD", f"^{tip}").splitlines()]
+    own |= {commit for commit, *parents in rows if own & set(parents[1:])}
+    undone: list[str] = []
+    log = read_git(into, "log", "--topo-order", "--format=%H%n%B%x00", "HEAD", f"^{tip}", exact=True)
+    for entry in log.split("\0"):
+        commit, _, text = entry.strip().partition("\n")
+        if not commit or any(commit.startswith(u) for u in undone):
+            continue                                   # a revert that was reverted itself
+        for name in re.findall(r"[Tt]his reverts commit ([0-9a-f]{7,64})", text):
+            undone.append(name)
+            found = next((c for c in own if c.startswith(name)), "")
+            if found:
+                return found, commit
+    return None
 
 
 def merge(name: str) -> str:
@@ -409,11 +421,13 @@ def merge(name: str) -> str:
             raise WorkbenchError(f"{now} no longer has commit {own['base'][:12]}, which the loop started from "
                                  "(amended or reset?), and a merge would bring it back. Take what you want from "
                                  f"{root} yourself.", 409) from None
-        for earlier in state.get("merges", []):
-            back = taken_back(into, earlier, own["base"])
-            require(not back, f"This loop was merged before ({earlier[:12]}), and that was reverted ({back[:12]}). Git "
-                              "takes what was reverted for merged and would leave it out. Bring it back first, then "
-                              f"merge again if there is more: git -C {shlex.quote(str(into))} revert {back[:12]}", 409)
+        back = taken_back(into, own["base"], on)
+        if back:
+            raise WorkbenchError(
+                f"Work of this loop was merged before ({back[0][:12]}), and that was reverted ({back[1][:12]}). Git "
+                "takes what was reverted for merged and would leave it out. Bring it back first, then merge again if "
+                f"there is more: git -C {shlex.quote(str(into))} revert {back[1][:12]}\n"
+                f"To leave it out on purpose, merge {on} yourself with git merge.", 409)
         # before the commit: a refusal should leave everything as it was
         require(not git(into, "status", "--porcelain=v1", "--untracked-files=no").strip(),
                 f"{into} has uncommitted changes. Commit or stash them, then merge again.", 409)
@@ -428,14 +442,17 @@ def merge(name: str) -> str:
             git(root, "add", "-A", *(["--sparse"] if sparse == "true" else []), timeout=120)
             subject = " ".join(state["goal"].split())
             subject = subject if len(subject) <= 72 else subject[:71] + "…"
-            git(root, "commit", "-m", subject, "-m", f"By otto loop {name}.", timeout=600)      # hooks may run tests
+            try:
+                git(root, "commit", "-m", subject, "-m", f"By otto loop {name}.", timeout=600)   # hooks may run tests
+            except WorkbenchError as exc:
+                raise WorkbenchError(f"The loop's work could not be committed in {root}, so nothing was merged. If a "
+                                     "hook needs files that are only in your own folder, commit there yourself, then "
+                                     f"merge again.\n\n{exc}", 409) from None
         if read_git(into, "rev-list", "--count", f"HEAD..refs/heads/{on}").strip() == "0":
             return f"Nothing to merge: {now} has all of {on} already.\nRemove its folder and branch: " \
                    f"otto loop --discard {name}"
         done = gitflow.merge_back(root, into)
         note = done["note"]
-        state["merges"] = [*state.get("merges", []), done["commit"]]
-        session._atomic_write_json(d / "loop.json", state)
     return (f"{note}\n\n" if note else "") + (
             f"Merged {on} into {now} in {into}.\n"
             f"Undo it with a new commit: git -C {shlex.quote(str(into))} revert -m 1 {done['commit'][:12]}\n"

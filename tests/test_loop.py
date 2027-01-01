@@ -751,7 +751,8 @@ def test_a_merge_is_finished_or_says_why_not(repo, did):
     hook.parent.mkdir(exist_ok=True)
     hook.write_text("#!/bin/sh\necho not today >&2\nexit 1\n")
     hook.chmod(0o755)
-    refused(repo, name, "did not go through; nothing changed")
+    refused(repo, name, "git merge --abort")
+    git(repo, "merge", "--abort")
     assert not git(repo, "status", "--porcelain")
     hook.unlink()
     assert "Merged" in run(repo, "--merge", name).stdout
@@ -843,8 +844,9 @@ def test_a_merge_out_of_time_says_what_really_happened(repo, did, monkeypatch):
     name, _ = did("echo two > a.txt")
     head = git(repo, "rev-parse", "HEAD")
     slow = hook(repo, "pre-merge-commit", "sleep 4")
-    with pytest.raises(loop.WorkbenchError, match="nothing changed"):
+    with pytest.raises(loop.WorkbenchError, match="git reset --merge"):
         loop.merge(name)
+    git(repo, "reset", "--merge")
     assert git(repo, "rev-parse", "HEAD") == head and not git(repo, "status", "--porcelain")
     slow.unlink()
     hook(repo, "post-merge", "sleep 4")
@@ -853,17 +855,19 @@ def test_a_merge_out_of_time_says_what_really_happened(repo, did, monkeypatch):
     assert git(repo, "rev-parse", "HEAD") != head and (repo / "a.txt").read_text() == "two\n"
 
 
-def test_ctrl_c_in_a_merge_undoes_it(repo, did, tmp_path):
+@pytest.mark.parametrize("first", ["true", "echo n > n.txt; git add n.txt"])
+def test_ctrl_c_in_a_hook_stops_the_merge(repo, did, tmp_path, first):
     name, _ = did("echo two > a.txt")
     head = git(repo, "rev-parse", "HEAD")
-    hook(repo, "pre-merge-commit", f"touch {tmp_path}/on; sleep 20")
+    hook(repo, "pre-merge-commit", f"{first}; touch {tmp_path}/on; sleep 20")
     proc = subprocess.Popen([sys.executable, "-m", "otto", "loop", "--merge", name], cwd=repo, text=True,
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
     try:
         wait_until(lambda: (tmp_path / "on").exists(), what="the hook")
         os.killpg(proc.pid, signal.SIGINT)
         _, err = proc.communicate(timeout=20)
-        assert proc.returncode and "was stopped; nothing changed" in err and "Traceback" not in err
+        assert proc.returncode and "git reset --merge" in err and "Traceback" not in err
+        git(repo, "reset", "--merge")
         assert git(repo, "rev-parse", "HEAD") == head and not git(repo, "status", "--porcelain")
     finally:
         proc.kill()
@@ -967,7 +971,7 @@ def test_a_cherry_pick_in_progress_is_left_alone(repo, did):
 def test_what_is_staged_while_a_hook_runs_is_kept(repo, did):
     name, _ = did("echo two > a.txt")
     hook(repo, "pre-merge-commit", "echo n > n.txt; git add n.txt; exit 1")
-    refused(repo, name, "was not undone")
+    refused(repo, name, "is not finished")
     assert (repo / "n.txt").read_text() == "n\n" and "A  n.txt" in git(repo, "status", "--porcelain")
     assert git(repo, "rev-parse", "MERGE_HEAD")                                   # as it says: git commit finishes it
     assert len(git(repo, "worktree", "list").splitlines()) == 2                   # the temporary one is gone
@@ -985,7 +989,8 @@ def test_hooks_find_the_folder_and_branch_of_the_person(repo, did, script, goes)
     if goes:
         assert "Merged" in run(repo, "--merge", name).stdout
     else:
-        refused(repo, name, "nothing changed")
+        refused(repo, name, "is not finished")
+        git(repo, "merge", "--abort")
     assert not git(repo, "status", "--porcelain")
 
 
@@ -1123,3 +1128,76 @@ def test_a_discard_that_cannot_finish_removes_nothing(repo, did):
     git(repo, "switch", "-q", f"loop-{name}")
     got = run(repo, "--discard", name)
     assert got.returncode == 2 and "checked out in" in got.stderr and os.path.exists(f"{folder}/new.txt")
+
+
+@pytest.mark.parametrize("ends", [0, 1])
+def test_a_commit_made_while_a_hook_runs_survives_the_advice(repo, did, ends):
+    name, _ = did("echo two > a.txt")
+    # stands for the person's own commit in another terminal
+    hook(repo, "pre-merge-commit", f"echo mine > b.txt; git add b.txt; git commit -qm mine; exit {ends}")
+    got = run(repo, "--merge", name)
+    assert got.returncode == 2 and "git merge --abort" in got.stderr, got.stdout + got.stderr
+    git(repo, "merge", "--abort")
+    assert git(repo, "log", "-1", "--format=%s") == "mine" and (repo / "b.txt").read_text() == "mine\n"
+
+
+def test_a_refused_merge_does_not_touch_what_was_written_meanwhile(repo, did):
+    (repo / "settings.local").write_text("old\n")
+    git(repo, "add", "settings.local")
+    git(repo, "commit", "-qm", "settings")
+    name, _ = did("git rm -q --cached settings.local; echo settings.local > .gitignore")
+    hook(repo, "pre-merge-commit", "echo MY KEY > settings.local; echo log > test.log; exit 1")
+    refused(repo, name, "is not finished")
+    assert (repo / "settings.local").read_text() == "MY KEY\n" and (repo / "test.log").exists()
+
+
+def test_a_merge_a_hook_edited_and_refused_can_be_dropped_as_told(repo, did):
+    name, _ = did("echo two > a.txt")
+    before = (repo / "a.txt").read_text()
+    hook(repo, "pre-merge-commit", "echo formatted >> a.txt; exit 1")
+    refused(repo, name, "git add them first")
+    git(repo, "add", "a.txt")
+    git(repo, "merge", "--abort")
+    assert (repo / "a.txt").read_text() == before and not git(repo, "status", "--porcelain")
+
+
+@pytest.mark.parametrize("how", ["by hand", "its own commit", "reference", "web page"])
+def test_reverted_work_is_noticed_however_it_was_merged(repo, did, how):
+    name, folder = did("echo two > a.txt; git add -A; git -c user.name=t -c user.email=t@example.com commit -qm work")
+    if how == "by hand":
+        git(repo, "merge", "--no-ff", "--no-edit", f"loop-{name}")
+    elif how == "web page":
+        loop.gitflow.merge_back(Path(folder))
+    else:
+        assert "Merged" in run(repo, "--merge", name).stdout
+    if how == "its own commit":
+        git(repo, "revert", "--no-edit", f"loop-{name}")
+    else:
+        setting = "true" if how == "reference" else "false"
+        git(repo, "-c", f"revert.reference={setting}", "revert", "-m", "1", "--no-edit", "HEAD")
+    refused(repo, name, "was reverted")
+    git(repo, "revert", "--no-edit", "HEAD")
+    got = run(repo, "--merge", name)                   # done.txt was not committed, so there may be more to merge
+    assert got.returncode == 0 and (repo / "a.txt").read_text() == "two\n", got.stdout + got.stderr
+    assert (repo / "done.txt").exists()
+
+
+def test_the_printed_undo_names_the_merge_and_not_a_hook_s_commit(repo, did):
+    name, _ = did("echo two > a.txt")
+    hook(repo, "post-merge", "echo v > version.txt; git add version.txt; git commit -qm version")
+    text = run(repo, "--merge", name).stdout
+    named = text.split("revert -m 1 ")[1].split()[0]
+    assert git(repo, "log", "-1", "--format=%s") == "version"
+    assert git(repo, "rev-parse", "HEAD^").startswith(named)
+
+
+def test_merging_what_is_merged_already_is_no_error(repo, did):
+    name, folder = did("true")
+    assert "Merged" in run(repo, "--merge", name).stdout
+    assert "Already up to date" in loop.gitflow.merge_back(Path(folder))["output"]
+
+
+def test_a_commit_hook_that_fails_in_the_loop_s_folder_is_explained(repo, did):
+    name, folder = did("true")
+    hook(repo, "pre-commit", "tools/lint")
+    refused(repo, name, f"could not be committed in {folder}")
