@@ -75,18 +75,14 @@ def all_records(trash: bool = False) -> list[dict]:
             if p.is_dir() and not p.is_symlink() and (p / "session.json").is_file()]
 
 
-def git_env() -> dict[str, str]:
-    return {**{k: v for k, v in os.environ.items() if not k.startswith("GIT_")},
-            "GIT_LITERAL_PATHSPECS": "1", "GIT_TERMINAL_PROMPT": "0"}
-
-
 def run(cwd: Path, args: list[str], timeout: int = 20, exact: bool = False) -> str:
     """The output of a command; *exact*: all of it, unchanged, so that any file name in it is usable as a path."""
     # bytes when exact: text mode would also turn a carriage return in a name into a newline
     text: dict[str, Any] = {} if exact else {"encoding": "utf-8", "errors": "replace"}
     try:
         result = subprocess.run(args, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout, **text,
-                                env=git_env())
+                                env={**{k: v for k, v in os.environ.items() if not k.startswith("GIT_")},
+                                     "GIT_LITERAL_PATHSPECS": "1", "GIT_TERMINAL_PROMPT": "0"})
     except subprocess.TimeoutExpired:
         raise WorkbenchError("The operation timed out. Check the terminal before trying it again.", 409) from None
     except OSError:

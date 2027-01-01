@@ -183,19 +183,14 @@ Commit first, so that you can see and undo what a loop did. Loops are kept in `~
 
 With `--worktree`, a loop works on a new branch in a folder under `~/.otto/worktrees/`, and you can go on working in
 yours. It starts from your last commit: uncommitted changes and ignored files (installed dependencies, `.env`) are not
-there, so the check may have to install what it needs. When it ends, it prints the folder, the files it changed and:
+there, so the check may have to install what it needs.
 
-| Command | |
-|---|---|
-| `otto loop --merge ID` | commit what the loop left uncommitted and merge its branch into the one you started it from |
-| `otto loop --discard ID` | remove its folder and branch, merged or not |
+When the loop is done, it commits its work on that branch and prints the command that takes it in: `git merge loop-ID`,
+in your folder, whenever you are ready. Otto does not merge for you. If something could not be committed (a hook refused
+it, say), it tells you so instead. Files Git ignores are not committed.
 
-In a session, type `/loop --merge ID` or `/loop --discard ID`. The merge is tried in a temporary folder
-first, so a conflict changes nothing in yours, and the loop's work stays on its branch. Your hooks run in your folder;
-if one refuses, or you stop it there, the merge is left unfinished, as `git merge` leaves it, and Otto says how to finish
-or drop it. While Git is writing the files, it is not stopped. A merge is
-refused while your folder has uncommitted changes to tracked files, is on another branch, or has an untracked or ignored
-file the merge would write over. Files Git ignores are not merged, and go with the folder when you discard it.
+`otto loop --discard ID`, or `/loop --discard ID` in a session, removes the folder and the branch, merged or not, with
+anything in them that was not committed.
 
 The folder separates edits, not permissions: a loop can still reach everything you can.
 

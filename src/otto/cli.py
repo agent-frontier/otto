@@ -655,12 +655,12 @@ def cmd_loop(args: argparse.Namespace) -> int:
     overrides = {k: v for k, v in (("model", args.session_model), ("reasoning_effort", args.session_effort),
                                     ("provider", args.provider), ("api_base", args.api_base),
                                     ("api_key_env", args.api_key_env)) if v}
-    if args.merge or args.discard:
+    if args.discard:
         if args.goal or args.check or args.review or args.worktree:
-            print("--merge and --discard take only the loop's ID.", file=sys.stderr)
+            print("--discard takes only the loop's ID.", file=sys.stderr)
             return 2
         with sigterm_interrupts():
-            return loop.finish(loop.merge if args.merge else loop.discard, args.merge or args.discard)
+            return loop.finish(loop.discard, args.discard)
     goal = sys.stdin.read() if args.goal == "-" else args.goal
     with sigterm_interrupts():
         return loop.main(Path.cwd(), goal=goal, check=args.check, review=args.review, most=args.max,
@@ -1473,7 +1473,6 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--worktree", action="store_true", help="work on a new branch in a folder of its own")
     which = p.add_mutually_exclusive_group()
     which.add_argument("--resume", dest="loop_resume", metavar="ID", help="go on with an earlier loop")
-    which.add_argument("--merge", metavar="ID", help="merge the branch of a --worktree loop into your folder")
     which.add_argument("--discard", metavar="ID", help="remove the folder and branch of a --worktree loop")
     # as before the word `loop`; SUPPRESS keeps what was given there
     p.add_argument("--model", dest="session_model", default=argparse.SUPPRESS, help="model for its sessions")

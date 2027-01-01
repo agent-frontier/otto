@@ -2761,29 +2761,25 @@ class Interactive:
         except ValueError as exc:
             self.say(str(exc), "err")
             return
-        if not options or not (goal or any(o.startswith(("--resume=", "--merge=", "--discard=")) for o in options)):
+        if not options or not (goal or any(o.startswith(("--resume=", "--discard=")) for o in options)):
             self.say("/loop --check 'COMMAND' [--review] [--worktree] [--max N] GOAL: new sessions work on GOAL, one "
-                     "after another, until COMMAND succeeds. /loop --resume ID goes on with an earlier one; --merge ID "
-                     "takes in, and --discard ID removes, what one did in its own --worktree.", "err")
+                     "after another, until COMMAND succeeds. /loop --resume ID goes on with an earlier one; "
+                     "--discard ID removes the folder and branch of a --worktree loop.", "err")
             return
-        ending = any(o.startswith(("--merge=", "--discard=")) for o in options)
+        ending = any(o.startswith("--discard=") for o in options)
         report = self.dir / "loop-report.txt"
         otto = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, "-P", "-m", "otto"]
         line = shlex.join([*otto, "loop", f"--like={self.dir.name}", *options, *(["--", goal] if goal else [])])
         got = self.run_watched(f"exec {line} > {shlex.quote(str(report))}",
-                               "Finishing the loop" if ending else "Looping in new sessions",
+                               "Removing the loop's folder" if ending else "Looping in new sessions",
                                grace=10)               # it first stops its own check, which may take a while to end
         text = report.read_text(encoding="utf-8", errors="replace").strip() if report.exists() else ""
         if got is not None and not text:               # it did not start: the reason is on stderr
             self.say("\n".join(got[1].strip().splitlines()[-12:]) or f"The loop failed (exit {got[0]}).", "err")
             return
-        stopped = "Loop stopped."
-        if ending:                                     # what it said on stderr is gone with it
-            stopped = ("Stopped. If Git was already writing a merge into your folder, it finishes that by itself: see "
-                       "git status and git log. Otherwise nothing changed there, and you can run this again.")
-        self.say(text or stopped, "warn" if got is None or got[0] else "ok")
+        self.say(text or ("Stopped. Run it again to finish." if ending else "Loop stopped."), "warn" if got is None or got[0] else "ok")
         if text and ending:
-            self.share(f"I ended a loop of separate sessions (/loop {arg.strip()}):\n\n{text}", what="this")
+            self.share(f"I removed what a loop of separate sessions did (/loop {arg.strip()}):\n\n{text}", what="this")
         elif text:
             where = "a folder of their own" if "Its folder: " in text else "this folder"
             self.share(f"I ran a loop of separate sessions in {where}, which have not seen this conversation, on "

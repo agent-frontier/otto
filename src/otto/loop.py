@@ -84,7 +84,7 @@ def split_line(line: str) -> tuple[list[str], str]:
             options.append("--review")
         elif m := re.match(r"--worktree(?=\s|$)", line):
             options.append("--worktree")
-        elif m := re.match(rf"(--(?:max|check-timeout|check|resume|merge|discard))(?:\s+|=)({WORD})", line, re.S):
+        elif m := re.match(rf"(--(?:max|check-timeout|check|resume|discard))(?:\s+|=)({WORD})", line, re.S):
             options.append(f"{m[1]}={unquote(m[2])}")
         else:
             raise ValueError(f"Cannot read {line.split()[0]} and what follows it. "
@@ -379,85 +379,20 @@ def left_behind(root: Path, into: Path, base: str) -> list[str]:
     return found
 
 
-def taken_back(into: Path, base: str, branch: str) -> tuple[str, str] | None:
-    """A commit of the loop, or a merge of one, that was reverted in *into*, and the revert. However it was merged: by
-    us, by hand or from the web page. Reverts on the loop's own branch are its work and do not count."""
-    tip = f"refs/heads/{branch}"
-    own = set(read_git(into, "rev-list", f"{base}..{tip}").split())
-    rows = [r.split() for r in read_git(into, "rev-list", "--parents", "HEAD", f"^{tip}").splitlines()]
-    own |= {commit for commit, *parents in rows if own & set(parents[1:])}
-    undone: list[str] = []
-    log = read_git(into, "log", "--topo-order", "--format=%H%n%B%x00", "HEAD", f"^{tip}", exact=True)
-    for entry in log.split("\0"):
-        commit, _, text = entry.strip().partition("\n")
-        if not commit or any(commit.startswith(u) for u in undone):
-            continue                                   # a revert that was reverted itself
-        for name in re.findall(r"[Tt]his reverts commit ([0-9a-f]{7,64})", text):
-            undone.append(name)
-            found = next((c for c in own if c.startswith(name)), "")
-            if found:
-                return found, commit
-    return None
-
-
-def merge(name: str) -> str:
-    """Commit what the loop left uncommitted and merge its branch into the folder it was started from."""
-    d, state = load(name)
-    own = state["worktree"]
-    require(own, f"Loop {name} worked in your own folder: there is nothing to merge.")
-    with alone(d):
-        root, into = Path(own["folder"]), Path(own["into"])
-        require(root.is_dir(), f"{root} is gone.")
-        require(into.is_dir() and common_dir(into) == Path(own["git"]), f"{into} is gone, or another repository now.")
-        on = read_git(root, "branch", "--show-current").strip()
-        require(on == own["branch"], f"{root} is no longer on {own['branch']} but on {on or 'no branch'}: "
-                                     "look at it and merge it yourself.", 409)
-        now = read_git(into, "branch", "--show-current").strip()
-        require(now == own["onto"], f"The loop started from {own['onto']}, and {into} is on {now or 'no branch'} now. "
-                                    "Switch back, then merge again.", 409)
-        try:
-            read_git(into, "merge-base", "--is-ancestor", own["base"], "HEAD")
-        except WorkbenchError:
-            raise WorkbenchError(f"{now} no longer has commit {own['base'][:12]}, which the loop started from "
-                                 "(amended or reset?), and a merge would bring it back. Take what you want from "
-                                 f"{root} yourself.", 409) from None
-        back = taken_back(into, own["base"], on)
-        if back:
-            raise WorkbenchError(
-                f"Work of this loop was merged before ({back[0][:12]}), and that was reverted ({back[1][:12]}). Git "
-                "takes what was reverted for merged and would leave it out. Bring it back first, then merge again if "
-                f"there is more: git -C {shlex.quote(str(into))} revert {back[1][:12]}\n"
-                f"To leave it out on purpose, merge {on} yourself with git merge.", 409)
-        # before the commit: a refusal should leave everything as it was
-        require(not git(into, "status", "--porcelain=v1", "--untracked-files=no").strip(),
-                f"{into} has uncommitted changes. Commit or stash them, then merge again.", 409)
-        require(not read_git(root, "ls-files", "--unmerged").strip(),
-                f"The loop left a merge with conflicts in {root}. Resolve it there, then merge again.", 409)
-        nested = left_behind(root, into, own["base"])
-        require(not nested, f"A merge would not bring what the loop did in the repositories inside {root}: "
-                            f"{', '.join(nested)}. Take it from there yourself before you discard the loop.", 409)
-        check_all(root)
-        if git(root, "status", "--porcelain=v1", "--untracked-files=all").strip():
-            sparse = read_git(root, "config", "--type=bool", "--default=false", "--get", "core.sparseCheckout").strip()
-            git(root, "add", "-A", *(["--sparse"] if sparse == "true" else []), timeout=120)
-            subject = " ".join(state["goal"].split())
-            subject = subject if len(subject) <= 72 else subject[:71] + "…"
-            try:
-                git(root, "commit", "-m", subject, "-m", f"By otto loop {name}.", timeout=600)   # hooks may run tests
-            except WorkbenchError as exc:
-                raise WorkbenchError(f"The loop's work could not be committed in {root}, so nothing was merged. If a "
-                                     "hook needs files that are only in your own folder, commit there yourself, then "
-                                     f"merge again.\n\n{exc}", 409) from None
-        if read_git(into, "rev-list", "--count", f"HEAD..refs/heads/{on}").strip() == "0":
-            return f"Nothing to merge: {now} has all of {on} already.\nRemove its folder and branch: " \
-                   f"otto loop --discard {name}"
-        done = gitflow.merge_back(root, into)
-        note = done["note"]
-    return (f"{note}\n\n" if note else "") + (
-            f"Merged {on} into {now} in {into}.\n"
-            f"Undo it with a new commit: git -C {shlex.quote(str(into))} revert -m 1 {done['commit'][:12]}\n"
-            "(to have it back after that, revert the new commit: Git will not merge the same work twice)\n"
-            f"Remove its folder and branch: otto loop --discard {name}")
+def commit(name: str, goal: str, own: dict[str, Any]) -> None:
+    """Commit what a loop that is done left uncommitted, on its own branch: only commits can be merged."""
+    root = Path(own["folder"])
+    on = read_git(root, "branch", "--show-current").strip()
+    require(on == own["branch"], f"The folder is on {on or 'no branch'} now.")
+    require(not read_git(root, "ls-files", "--unmerged").strip(), "A merge with conflicts was left there.")
+    nested = left_behind(root, Path(own["into"]), own["base"])
+    require(not nested, f"A merge would not bring what was done in the repositories inside it: {', '.join(nested)}.")
+    if git(root, "status", "--porcelain=v1", "--untracked-files=all").strip():
+        sparse = read_git(root, "config", "--type=bool", "--default=false", "--get", "core.sparseCheckout").strip()
+        git(root, "add", "-A", *(["--sparse"] if sparse == "true" else []), timeout=120)
+        subject = " ".join(goal.split())
+        subject = subject if len(subject) <= 72 else subject[:71] + "…"
+        git(root, "commit", "-m", subject, "-m", f"By otto loop {name}.", timeout=600)           # hooks may run tests
 
 
 def discard(name: str) -> str:
@@ -635,7 +570,14 @@ def start(cwd: Path, d: Path, *, goal: str, check: str, review: bool, most: int,
             print("\n" + evidence)
         print(f"\nGo on: otto loop --resume {d.name}")
     elif own:
-        print(f"\nTake it into {own['into']}: otto loop --merge {d.name}")
+        try:
+            require(not unread, unread)
+            commit(d.name, state["goal"], own)
+            print(f"\nIts work is committed on {own['branch']}. Take it into your folder with Git:\n"
+                  f"git -C {shlex.quote(own['into'])} merge {own['branch']}")
+        except (WorkbenchError, OSError, KeyboardInterrupt) as exc:
+            print(f"\nIts work is not all committed, so look in its folder before you merge {own['branch']}:\n"
+                  f"{str(exc).strip() or 'stopped by you'}")
     if own:
         print(f"Throw it away: otto loop --discard {d.name}")
     return rc
