@@ -7,6 +7,7 @@ import signal
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 import pytest
 
@@ -965,11 +966,54 @@ def test_a_cherry_pick_in_progress_is_left_alone(repo, did):
 
 def test_what_is_staged_while_a_hook_runs_is_kept(repo, did):
     name, _ = did("echo two > a.txt")
-    hook(repo, "pre-merge-commit", f"cd {repo}; unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE; echo n > n.txt; "
-                                   "git add n.txt; exit 1")
-    refused(repo, name, "nothing changed")
-    assert (repo / "n.txt").read_text() == "n\n" and git(repo, "status", "--porcelain") == "A  n.txt"
+    hook(repo, "pre-merge-commit", "echo n > n.txt; git add n.txt; exit 1")
+    refused(repo, name, "was not undone")
+    assert (repo / "n.txt").read_text() == "n\n" and "A  n.txt" in git(repo, "status", "--porcelain")
+    assert git(repo, "rev-parse", "MERGE_HEAD")                                   # as it says: git commit finishes it
     assert len(git(repo, "worktree", "list").splitlines()) == 2                   # the temporary one is gone
+
+
+@pytest.mark.parametrize("script, goes", [("test -x tools/lint", True), ("git symbolic-ref --short HEAD", True),
+                                          ("test $(git branch --show-current) = other", False)])
+def test_hooks_find_the_folder_and_branch_of_the_person(repo, did, script, goes):
+    (repo / ".git" / "info" / "exclude").write_text("tools\n")
+    (repo / "tools").mkdir()
+    (repo / "tools" / "lint").write_text("#!/bin/sh\n")
+    (repo / "tools" / "lint").chmod(0o755)
+    name, _ = did("echo two > a.txt")
+    hook(repo, "pre-merge-commit", script)
+    if goes:
+        assert "Merged" in run(repo, "--merge", name).stdout
+    else:
+        refused(repo, name, "nothing changed")
+    assert not git(repo, "status", "--porcelain")
+
+
+def test_work_that_was_merged_and_reverted_is_not_called_merged(repo, did):
+    name, folder = did("echo two > a.txt")
+    assert "Merged" in run(repo, "--merge", name).stdout
+    git(repo, "revert", "-m", "1", "--no-edit", "HEAD")
+    refused(repo, name, "was reverted")
+    git(repo, "revert", "--no-edit", "HEAD")
+    assert (repo / "a.txt").read_text() == "two\n" and "Nothing to merge" in run(repo, "--merge", name).stdout
+    (Path(folder) / "more.txt").write_text("more\n")
+    assert "Merged" in run(repo, "--merge", name).stdout and (repo / "more.txt").exists()
+
+
+def test_a_tag_named_like_the_branch_does_not_stand_in_for_it(repo, did):
+    name, _ = did("true")
+    git(repo, "tag", f"loop-{name}", f"loop-{name}")
+    assert "Merged" in run(repo, "--merge", name).stdout and (repo / "done.txt").exists()
+
+
+def test_a_merge_still_being_written_is_not_called_unchanged(repo, did, monkeypatch):
+    slow_files(repo, f"if [ $PWD = {repo} ]; then sleep 4; fi")
+    name, _ = did("echo y > new.dat")
+    monkeypatch.setattr(loop.gitflow, "MERGE_SECONDS", 1)
+    with pytest.raises(loop.WorkbenchError, match="still at work") as got:
+        loop.merge(name)
+    assert "nothing changed" not in str(got.value)
+    wait_until((repo / "done.txt").exists, what="git to finish")
 
 
 @pytest.mark.parametrize("mark", ["--assume-unchanged", "--skip-worktree"])

@@ -190,9 +190,10 @@ there, so the check may have to install what it needs. When it ends, it prints t
 | `otto loop --merge ID` | commit what the loop left uncommitted and merge its branch into the one you started it from |
 | `otto loop --discard ID` | remove its folder and branch, merged or not |
 
-In a session, type `/loop --merge ID` or `/loop --discard ID`. The merge is made in a temporary folder, and yours only
-goes on to the finished result: when it conflicts, a hook fails or you stop it, nothing changes in your folder and the
-loop's work stays on its branch. Once Git is writing the result into your folder, it is not stopped halfway. A merge is
+In a session, type `/loop --merge ID` or `/loop --discard ID`. The merge is tried in a temporary folder
+first, so a conflict changes nothing in yours, and the loop's work stays on its branch. Your hooks run in your folder;
+if one refuses, or you stop it there, the merge is undone, unless something else was changed meanwhile: then it is left
+for you, and Otto says how to finish or drop it. While Git is writing the files, it is not stopped. A merge is
 refused while your folder has uncommitted changes to tracked files, is on another branch, or has an untracked or ignored
 file the merge would write over. Files Git ignores are not merged, and go with the folder when you discard it.
 

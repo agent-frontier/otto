@@ -6,7 +6,6 @@ import contextlib
 import json
 import os
 import re
-import shlex
 import shutil
 import signal
 import subprocess
@@ -14,6 +13,7 @@ import sys
 import tempfile
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -26,6 +26,7 @@ from otto.workbench import (WorkbenchError, filters, git, git_root, push_target,
 _PRS: dict[tuple[str, str], tuple[float, dict[str, Any] | None]] = {}
 _PRS_LOCK = threading.Lock()
 PR_TTL = 60.0
+MERGE = ("--no-ff", "--commit", "--no-squash", "--no-autostash", "--no-edit")
 MERGE_SECONDS = 600                                    # its hooks may run tests
 
 
@@ -260,36 +261,47 @@ def new_worktree(project: Path, branch: str, base: str = "") -> Path:
     return target.resolve()
 
 
-def git_group(cwd: Path, *args: str, timeout: int, finish: bool = False) -> str:
+class StillRunning(WorkbenchError):
+    """Git was not stopped and goes on by itself, so nothing can be said yet about how it ends."""
+
+
+def git_group(cwd: Path, *args: str, timeout: int, stoppable: Callable[[], bool] = lambda: True) -> str:
     """Git in a process group of its own. Stopped, by the person or by *timeout*, it goes with all it started: a
-    checkout that outlives the git we asked would go on writing. With *finish* it is never stopped: Ctrl-C and SIGTERM
-    wait for it, and it even survives us, since Git leaves half of the files written and its lock behind."""
+    checkout that outlives the git we asked would go on writing. While it is not *stoppable*, Ctrl-C and SIGTERM do
+    not end it, and it even survives us: Git leaves half of the files written and its lock behind."""
     from otto import inputs
-    main_thread = threading.current_thread() is threading.main_thread()          # only there can a handler be set
+    asked: list[int] = []
     held = {}
     with tempfile.TemporaryFile() as out:
-        if finish and main_thread:
+        if threading.current_thread() is threading.main_thread():              # only there can a handler be set
             for which in (signal.SIGINT, signal.SIGTERM):
-                held[which] = signal.signal(which, lambda *_: print(
-                    "Git is writing the files; that is not stopped halfway.", file=sys.stderr))
+                held[which] = signal.signal(which, lambda number, _: asked.append(number))
         try:
             proc = subprocess.Popen([*workbench.GIT, *args], cwd=cwd, stdin=subprocess.DEVNULL, stdout=out,
                                     stderr=subprocess.STDOUT, start_new_session=True, env=workbench.git_env())
-            try:
-                proc.wait(timeout)
-            except BaseException as exc:
-                late = isinstance(exc, subprocess.TimeoutExpired)
-                if finish and late:
-                    raise WorkbenchError(f"Git is still at work in {cwd} after {timeout} seconds (process {proc.pid}). "
-                                         "It was left running; look there when it has ended.", 409) from None
-                if hasattr(os, "killpg"):
-                    inputs.stop_shell(proc)
-                else:                                      # Windows
-                    proc.kill()
-                    proc.wait()
+            ends = time.monotonic() + timeout
+            while True:
+                try:
+                    proc.wait(0.1)
+                    break
+                except subprocess.TimeoutExpired:
+                    late = time.monotonic() > ends
+                if not asked and not late:
+                    continue
+                if stoppable():
+                    if hasattr(os, "killpg"):
+                        inputs.stop_shell(proc)
+                    else:                                  # Windows
+                        proc.kill()
+                        proc.wait()
+                    if asked:
+                        raise KeyboardInterrupt
+                    raise WorkbenchError(f"Git was stopped after {timeout} seconds.", 409)
                 if late:
-                    raise WorkbenchError(f"Git was stopped after {timeout} seconds.", 409) from None
-                raise
+                    raise StillRunning(f"Git is still at work in {cwd} after {timeout} seconds (process {proc.pid}). "
+                                       "It was left running; look there when it has ended.", 409)
+                asked.clear()
+                print("Git is writing the files; that is not stopped halfway.", file=sys.stderr)
         except OSError:
             raise WorkbenchError("Could not start git. Is it installed?", 409) from None
         finally:
@@ -328,57 +340,65 @@ def in_the_way(main: Path, commit: str) -> list[str]:
     return sorted(found)
 
 
-def merge_hooks(main: Path, folder: Path) -> None:
-    """Fill *folder* with the hooks of *main* that a merge asks before it is made. Not post-merge: that one runs in
-    *main* itself, once the merge is there. A relative core.hooksPath is one of *main*, often not in a new checkout."""
+def asks_hooks(main: Path) -> bool:
+    """Whether a merge in *main* asks a hook before it is made."""
     # not read_git: it turns hooks off, and would name that as their folder
-    source = (main / git(main, "rev-parse", "--git-path", "hooks").strip()).resolve()
-    for name in ("pre-merge-commit", "prepare-commit-msg", "commit-msg"):
-        if os.access(source / name, os.X_OK):
-            # started by its own path: hooks look for their helpers next to themselves
-            (folder / name).write_text(f'#!/bin/sh\nexec {shlex.quote((source / name).as_posix())} "$@"\n',
-                                       encoding="utf-8")
-            (folder / name).chmod(0o755)
+    folder = main / git(main, "rev-parse", "--git-path", "hooks").strip()
+    return any(os.access(folder / name, os.X_OK) for name in ("pre-merge-commit", "prepare-commit-msg", "commit-msg"))
 
 
-def merged(main: Path, before: str, branch: str, target: str) -> tuple[str, str]:
-    """The commit that merges *branch* into *before*, and what Git said. Made in a temporary worktree: conflicts, hooks
-    that fail or take long and a Ctrl-C all happen there, so there is never anything to undo in the person's folder."""
+def merged(main: Path, before: str, tip: str, names: tuple[str, str], sign: bool) -> str:
+    """The commit that merges *tip* into *before*, made in a temporary worktree: a conflict is found there, so there is
+    nothing to undo in the person's folder. No hooks: they may need what only that folder has, as node_modules."""
+    branch, target = names
     parent = auth.home() / "worktrees"
     parent.mkdir(parents=True, exist_ok=True)
-    temporary = Path(tempfile.mkdtemp(prefix="merge-", dir=parent)).resolve()
-    place, hooks = temporary / "files", temporary / "hooks"
+    place = Path(tempfile.mkdtemp(prefix="merge-", dir=parent)).resolve()
+    quiet = ("-c", f"core.hooksPath={os.devnull}")
     try:
-        hooks.mkdir()
-        merge_hooks(main, hooks)
-        # no hooks for this checkout, which the person did not ask for; those of the merge do run
-        git_group(main, "-c", f"core.hooksPath={os.devnull}", "worktree", "add", "--detach", str(place), before,
-                  timeout=MERGE_SECONDS)
+        git_group(main, *quiet, "worktree", "add", "--detach", str(place), before, timeout=MERGE_SECONDS)
         try:
-            out = git(place, "-c", f"core.hooksPath={hooks}", "merge", "--no-ff", "--commit", "--no-squash",
-                      "--no-autostash", "--no-edit",
-                      "-m", f"Merge branch '{branch}' into {target}", branch, timeout=MERGE_SECONDS)
+            out = git_group(place, *quiet, "merge", *MERGE, *([] if sign else ["--no-gpg-sign"]),
+                            "-m", f"Merge branch '{branch}' into {target}", tip, timeout=MERGE_SECONDS)
         except WorkbenchError as exc:
-            names = _try(place, "diff", "--name-only", "--diff-filter=U").splitlines()
-            more = f" and {len(names) - 8} more" if len(names) > 8 else ""
-            why = f"conflicts in {', '.join(names[:8])}{more}" if names else "did not go through"
+            found = _try(place, "diff", "--name-only", "--diff-filter=U").splitlines()
+            more = f" and {len(found) - 8} more" if len(found) > 8 else ""
+            why = f"conflicts in {', '.join(found[:8])}{more}" if found else "did not go through"
             raise WorkbenchError(f"The merge into {target} {why}; nothing changed in {main}. To resolve it, merge "
                                  f"{branch} there in a terminal.\n\n{exc}", 409) from None
         commit = _try(place, "rev-parse", "HEAD")
-        require(commit and _try(place, "rev-list", "--count", f"HEAD..{branch}") == "0",
+        require(commit and _try(place, "rev-list", "--count", f"HEAD..{tip}") == "0",
                 f"Git did not make the merge into {target}; nothing changed in {main}.\n\n{out}", 409)
-        return commit, out
+        return commit
     except KeyboardInterrupt:
         raise WorkbenchError(f"The merge into {target} was stopped; nothing changed in {main}.", 409) from None
     finally:
         with contextlib.suppress(WorkbenchError):          # twice: also one whose checkout was cut short is locked
             git(main, "worktree", "remove", "--force", "--force", "--", str(place), timeout=120)
-        shutil.rmtree(temporary, ignore_errors=True)
+        shutil.rmtree(place, ignore_errors=True)
+
+
+def put_back(main: Path, before: str, commit: str, was: str) -> bool:
+    """After a merge that did not end: whether *main* is as it *was*, if need be by undoing it. Undone only when all
+    that is there is exactly that merge, for a reset would also take what the person or a hook staged meanwhile."""
+    try:
+        if _try(main, "rev-parse", "HEAD") != before:
+            return False
+        if git(main, "status", "--porcelain=v1", "--untracked-files=all") == was:
+            return not _try(main, "rev-parse", "--verify", "--quiet", "MERGE_HEAD")
+        rows = git(main, "status", "--porcelain=v1", "--untracked-files=no").splitlines()
+        if read_git(main, "diff-index", "--cached", "--name-only", commit).strip() or any(r[1] != " " for r in rows):
+            return False
+        git(main, "reset", "--merge", before, timeout=120)
+        return git(main, "status", "--porcelain=v1", "--untracked-files=all") == was
+    except WorkbenchError:
+        return False
 
 
 def merge_back(worktree: Path, into: Path | None = None) -> dict[str, Any]:
     """Merge the branch of a linked worktree into the branch checked out in *into*, else the main folder. The merge is
-    made elsewhere, and that folder only goes on to it (a fast-forward), which Git refuses as a whole or finishes."""
+    tried elsewhere first, so a conflict never reaches that folder; it then goes on to the result (a fast-forward), or
+    makes the same merge itself when the person's hooks have a say in it."""
     root = git_root(worktree)
     main = into or main_worktree(root)
     require(main != root, "This conversation is not in a linked worktree.")
@@ -397,27 +417,40 @@ def merge_back(worktree: Path, into: Path | None = None) -> dict[str, Any]:
         require(not _try(main, "rev-parse", "--verify", "--quiet", head),
                 f"A {what} is in progress in {main}. Finish or abort it first.", 409)
     before = _try(main, "rev-parse", "HEAD")
-    commit, out = merged(main, before, branch, target)
+    tip = _try(root, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}")          # a tag may have its name
+    hooked = asks_hooks(main)
+    commit = merged(main, before, tip, (branch, target), sign=not hooked)
     lost = in_the_way(main, commit)
     more = f" and {len(lost) - 8} more" if len(lost) > 8 else ""
     require(not lost, f"The merge would write over files in {main} that Git does not track, or was told not to check: "
                       f"{', '.join(lost[:8])}{more}. Move them away, then merge again.", 409)
     require((_try(main, "rev-parse", "HEAD"), _try(main, "branch", "--show-current")) == (before, target),
             f"{main} got a new commit or another branch meanwhile; nothing changed there. Merge again.", 409)
+    was = git(main, "status", "--porcelain=v1", "--untracked-files=all")
 
-    def state() -> str:
-        return git(main, "status", "--porcelain=v1", "--untracked-files=all")
-    was, note = state(), ""
+    def written() -> bool:
+        """Git has all files and its index in place, and is at most still in a hook."""
+        try:
+            return not read_git(main, "diff-index", "--cached", "--name-only", commit).strip()
+        except WorkbenchError:
+            return False
+    how = [*MERGE, "-m", f"Merge branch '{branch}' into {target}", tip] if hooked else [
+        "--ff-only", "--no-squash", "--no-autostash", commit]
+    out, problem = "", ""
     try:
-        git_group(main, "merge", "--ff-only", "--no-squash", "--no-autostash", commit, timeout=MERGE_SECONDS,
-                  finish=True)
-    except WorkbenchError as exc:
-        if _try(main, "rev-parse", "HEAD") != commit:
-            try:
-                same = state() == was
-            except WorkbenchError:
-                same = False
-            raise WorkbenchError(f"The merge into {target} was not taken in; " + (
-                f"nothing changed in {main}." if same else f"look at {main}.") + f"\n\n{exc}", 409) from None
-        note = f"The merge is made, but Git did not end well after it: {exc}"            # a post-merge hook
-    return {"output": out, "into": target, "main": str(main), "branch": branch, "commit": commit, "note": note}
+        out = git_group(main, "merge", *how, timeout=MERGE_SECONDS, stoppable=written)
+    except StillRunning:
+        raise
+    except (WorkbenchError, KeyboardInterrupt) as exc:
+        problem = str(exc) or "Stopped by you."
+    now = _try(main, "rev-parse", "HEAD")
+    if now == before or _try(main, "rev-list", "--count", f"HEAD..{tip}") != "0":
+        what = "was stopped" if problem == "Stopped by you." else "did not go through"
+        if put_back(main, before, commit, was):
+            raise WorkbenchError(f"The merge into {target} {what}; nothing changed in {main}.\n\n{problem or out}", 409)
+        raise WorkbenchError(
+            f"The merge into {target} {what}, and was not undone, for more than the merge is changed in {main} or only "
+            "part of it was written. See git status there. To finish it: git commit. To drop it, with everything that "
+            f"is staged: git reset --merge {before[:12]}\n\n{problem or out}", 409)
+    note = f"The merge is made, but Git did not end well after it: {problem}" if problem else ""      # a post-merge hook
+    return {"output": out, "into": target, "main": str(main), "branch": branch, "commit": now, "note": note}

@@ -379,6 +379,15 @@ def left_behind(root: Path, into: Path, base: str) -> list[str]:
     return found
 
 
+def taken_back(into: Path, commit: str, base: str) -> str:
+    """The commit that reverted *commit* and was not reverted itself, if there is one."""
+    for later in read_git(into, "log", "--format=%H", "--fixed-strings", f"--grep=This reverts commit {commit}",
+                          f"{base}..HEAD").split():
+        if not taken_back(into, later, base):
+            return later
+    return ""
+
+
 def merge(name: str) -> str:
     """Commit what the loop left uncommitted and merge its branch into the folder it was started from."""
     d, state = load(name)
@@ -400,6 +409,11 @@ def merge(name: str) -> str:
             raise WorkbenchError(f"{now} no longer has commit {own['base'][:12]}, which the loop started from "
                                  "(amended or reset?), and a merge would bring it back. Take what you want from "
                                  f"{root} yourself.", 409) from None
+        for earlier in state.get("merges", []):
+            back = taken_back(into, earlier, own["base"])
+            require(not back, f"This loop was merged before ({earlier[:12]}), and that was reverted ({back[:12]}). Git "
+                              "takes what was reverted for merged and would leave it out. Bring it back first, then "
+                              f"merge again if there is more: git -C {shlex.quote(str(into))} revert {back[:12]}", 409)
         # before the commit: a refusal should leave everything as it was
         require(not git(into, "status", "--porcelain=v1", "--untracked-files=no").strip(),
                 f"{into} has uncommitted changes. Commit or stash them, then merge again.", 409)
@@ -415,14 +429,19 @@ def merge(name: str) -> str:
             subject = " ".join(state["goal"].split())
             subject = subject if len(subject) <= 72 else subject[:71] + "…"
             git(root, "commit", "-m", subject, "-m", f"By otto loop {name}.", timeout=600)      # hooks may run tests
-        if read_git(into, "rev-list", "--count", f"HEAD..{on}").strip() == "0":
+        if read_git(into, "rev-list", "--count", f"HEAD..refs/heads/{on}").strip() == "0":
             return f"Nothing to merge: {now} has all of {on} already.\nRemove its folder and branch: " \
                    f"otto loop --discard {name}"
         done = gitflow.merge_back(root, into)
         note = done["note"]
+        state["merges"] = [*state.get("merges", []), done["commit"]]
+        temporary = d / "loop.json.tmp"
+        temporary.write_text(json.dumps(state, indent=1, ensure_ascii=False), encoding="utf-8")
+        os.replace(temporary, d / "loop.json")
     return (f"{note}\n\n" if note else "") + (
             f"Merged {on} into {now} in {into}.\n"
             f"Undo it with a new commit: git -C {shlex.quote(str(into))} revert -m 1 {done['commit'][:12]}\n"
+            "(to have it back after that, revert the new commit: Git will not merge the same work twice)\n"
             f"Remove its folder and branch: otto loop --discard {name}")
 
 
