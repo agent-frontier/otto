@@ -503,3 +503,416 @@ def test_an_effort_the_first_model_could_not_take_is_not_lost(repo, monkeypatch,
     assert big["reasoning_effort"] == expected
     again = saved(loop.another_model(saved(loop.another_model(big, "small")), "big"))
     assert again["reasoning_effort"] == expected
+
+
+def started(repo, *args):
+    """A --worktree loop that ran: (its result, its ID, its folder)."""
+    got = run(repo, "--worktree", *args)
+    name = got.stdout.split("Loop ", 1)[1].split()[0]
+    return got, name, loop.load(name)[1]["worktree"]["folder"]
+
+
+@pytest.mark.parametrize("bad", ["../sessions", "{home}/sessions", "missing"])
+def test_a_resume_that_is_no_loop_removes_nothing(repo, isolated_home, bad):
+    kept = isolated_home / "sessions" / "one" / "messages.json"
+    kept.parent.mkdir(parents=True)
+    kept.write_text("[]")
+    bad = bad.format(home=isolated_home)
+    for option in ("--resume", "--discard"):
+        got = run(repo, option, bad)
+        assert got.returncode == 2 and "No loop" in got.stderr
+        assert kept.read_text() == "[]"
+
+
+def test_a_worktree_loop_leaves_the_folder_alone_and_commits_on_its_branch(repo):
+    git(repo, "config", "user.name", "t")
+    git(repo, "config", "user.email", "t@example.com")
+    srv = serve(worker("echo x >> count.txt; echo two > a.txt"))
+    try:
+        (repo / "mine.txt").write_text("not committed\n")
+        head = git(repo, "rev-parse", "HEAD")
+        got, name, folder = started(repo, "--check", "test $(wc -l < count.txt) = 2", "two lines")
+        assert got.returncode == 0 and "done after 2 attempts" in got.stdout, got.stdout + got.stderr
+        assert "Changed there: a.txt, count.txt" in got.stdout
+        assert "uncommitted changes are not in it" in got.stderr
+        assert git(repo, "rev-parse", "HEAD") == head and (repo / "a.txt").read_text() == "one\n"
+        assert not (repo / "count.txt").exists() and not os.path.exists(f"{folder}/mine.txt")
+        assert git(repo, "log", "-1", "--format=%s", f"loop-{name}") == "two lines"
+
+        command = next(line for line in got.stdout.splitlines() if line.startswith("git -C "))
+        subprocess.run(command, shell=True, check=True, capture_output=True)
+        assert (repo / "count.txt").read_text() == "x\nx\n" and (repo / "a.txt").read_text() == "two\n"
+        assert (repo / "mine.txt").read_text() == "not committed\n"
+        assert run(repo, "--discard", name).returncode == 0
+        assert not os.path.exists(folder) and not git(repo, "branch", "--list", f"loop-{name}")
+        assert (repo / "count.txt").exists()
+    finally:
+        srv.close()
+
+
+def test_a_worktree_loop_resumes_in_its_folder_and_can_be_thrown_away(repo):
+    srv = serve(worker("echo x >> count.txt"))
+    try:
+        got, name, folder = started(repo, "--max", "1", "--check", "test $(wc -l < count.txt) = 2", "a goal")
+        assert got.returncode == 1 and f"--resume {name}" in got.stdout and "git -C" not in got.stdout
+        assert run(repo, "--resume", name).returncode == 0
+        assert open(f"{folder}/count.txt").read() == "x\nx\n" and not (repo / "count.txt").exists()
+        assert run(repo, "--discard", name).returncode == 0
+        assert not os.path.exists(folder) and not (repo / "count.txt").exists()
+        assert "is gone" in run(repo, "--resume", name).stderr
+    finally:
+        srv.close()
+
+
+def test_a_running_loop_is_neither_resumed_nor_removed(repo, tmp_path):
+    srv = serve(worker(f"echo x > new.txt; touch {tmp_path}/on; sleep 60"))
+    proc = subprocess.Popen([sys.executable, "-m", "otto", "loop", "--worktree", "--check", "false", "a goal"],
+                            cwd=repo, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    try:
+        wait_until(lambda: (tmp_path / "on").exists(), what="the command")
+        name = next(loop.folder().iterdir()).name
+        folder = loop.load(name)[1]["worktree"]["folder"]
+        for option in ("--discard", "--resume"):
+            got = run(repo, option, name)
+            assert got.returncode == 2 and "is running" in got.stderr
+        assert os.path.exists(f"{folder}/new.txt")
+        proc.send_signal(signal.SIGTERM)
+        proc.communicate(timeout=20)
+        assert run(repo, "--discard", name).returncode == 0
+    finally:
+        proc.kill()
+        srv.close()
+
+
+def test_your_commits_meanwhile_are_not_taken_for_the_loop_s_work(repo):
+    git(repo, "branch", "side")
+    srv = serve(worker(f"git -C {repo} -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m mine"))
+    try:
+        got, _, _ = started(repo, "--check", "false", "a goal")
+        assert "2 attempts in a row changed no file" in got.stdout, got.stdout + got.stderr
+    finally:
+        srv.close()
+
+
+def test_a_worktree_loop_with_nothing_to_do_leaves_no_folder(repo):
+    got = run(repo, "--worktree", "--check", "true", "a goal")
+    assert got.returncode == 0 and "had nothing to do" in got.stdout
+    assert len(git(repo, "worktree", "list").splitlines()) == 1 and "loop-" not in git(repo, "branch")
+
+
+def test_a_worktree_needs_a_commit_to_start_from(tmp_path, repo):
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    git(empty, "init", "-q")
+    got = run(empty, "--worktree", "--check", "false", "a goal")
+    assert got.returncode == 2 and "last commit" in got.stderr and not loop.folder().exists()
+
+
+def test_a_worktree_loop_works_in_the_same_subfolder_with_the_same_trust(repo):
+    (repo / "sub").mkdir()
+    (repo / "sub" / "AGENTS.md").write_text("The rule of this folder\n")
+    git(repo, "add", ".")
+    git(repo, "commit", "-qm", "sub")
+    session.set_trust(repo / "sub", True)
+    srv = serve(worker("pwd > where.txt"))
+    try:
+        got, _, folder = started(repo / "sub", "--check", "test -s where.txt", "a goal")
+        assert got.returncode == 0, got.stderr
+        assert open(f"{folder}/sub/where.txt").read().strip() == f"{folder}/sub"
+        assert "The rule of this folder" in first_requests(srv)[0]
+    finally:
+        srv.close()
+
+
+def test_the_slash_command_runs_and_removes_a_worktree_loop(repo):
+    srv = serve(worker("echo x > new.txt"))
+    drv = Driver(session.create(repo, interactive=True), repo)
+    try:
+        drv.send("/loop --worktree --check 'test -s new.txt' a goal\r")
+        wait_until(lambda: "The model will see how it ended" in drv.out, what="the result")
+        assert not (repo / "new.txt").exists()
+        name = next(loop.folder().iterdir()).name
+        folder = loop.load(name)[1]["worktree"]["folder"]
+        drv.send(f"/loop --discard {name}\r")
+        wait_until(lambda: "The model will see this" in drv.out, what="the removal")
+        assert not os.path.exists(folder)
+    finally:
+        srv.close()
+
+
+@pytest.fixture
+def did(repo):
+    """did(command): a finished --worktree loop whose one attempt ran *command*: (what it printed, ID, folder)."""
+    servers = []
+
+    def go(command, *options):
+        servers.append(serve(worker(f"{command}; touch done.txt")))
+        got, name, folder = started(repo, *options, "--check", "test -e done.txt", "a goal")
+        assert got.returncode == ("not all committed" in got.stdout), got.stdout + got.stderr
+        return got.stdout, name, folder
+    git(repo, "config", "user.name", "t")
+    git(repo, "config", "user.email", "t@example.com")
+    yield go
+    for srv in servers:
+        srv.close()
+
+
+def not_committed(out, why):
+    return "not all committed" in out and why in out and "git -C" not in out
+
+
+def test_new_files_are_committed_whatever_status_shows(repo, did):
+    git(repo, "config", "status.showUntrackedFiles", "no")
+    out, name, _ = did("echo x > new.txt")
+    assert "is committed on" in out and git(repo, "show", f"loop-{name}:new.txt") == "x"
+
+
+@pytest.mark.parametrize("then", ["true", "git add app; git commit -qm app"])
+def test_a_repository_made_inside_is_not_left_behind_silently(repo, did, then):
+    new = "git init -q app; echo x > app/main.py; git -C app add .; git -C app commit -qm it"
+    who = "export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@e GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@e; "
+    out, _, _ = did(f"{who}{new}; {then}")
+    assert not_committed(out, "repositories inside it: app"), out
+
+
+def test_conflicts_the_loop_left_are_not_committed(repo, did):
+    git(repo, "switch", "-qc", "side")
+    (repo / "a.txt").write_text("side\n")
+    git(repo, "commit", "-qam", "side")
+    git(repo, "switch", "-q", "-")
+    (repo / "a.txt").write_text("main\n")
+    git(repo, "commit", "-qam", "main")
+    out, name, _ = did("git merge side")
+    assert not_committed(out, "A merge with conflicts was left there"), out
+    assert git(repo, "rev-parse", f"loop-{name}") == git(repo, "rev-parse", "HEAD")
+
+
+def test_the_reviewer_is_not_told_of_changes_that_are_not_there(repo):
+    (repo / "a.txt").write_text("mine\n")
+
+    def answer(body):
+        if ran(body):
+            return [say("PASS")]
+        return [call("bash", 1, command="ls" if "did not do the work" in asked(body) else "echo x > a.txt")]
+    srv = serve(answer)
+    try:
+        got, _, _ = started(repo, "--review", "--check", "grep -q x a.txt", "a goal")
+        assert got.returncode == 0, got.stdout + got.stderr
+        assert "already had uncommitted changes" not in reviews(srv)[0]
+    finally:
+        srv.close()
+
+
+def test_a_discard_names_what_was_committed_off_the_branch(repo, did):
+    out, name, folder = did("git checkout -q --detach; echo x > new.txt; git add .; git commit -qm it")
+    assert not_committed(out, "on no branch now"), out
+    commit = git(folder, "rev-parse", "HEAD")
+    assert commit[:12] in run(repo, "--discard", name).stdout
+
+
+def test_a_discard_does_not_claim_what_it_did_not_do(repo, did):
+    _, name, folder = did("true")
+    repo.rename(repo.parent / "moved")
+    repo.mkdir()
+    git(repo, "init", "-q")
+    got = run(repo, "--discard", name)
+    assert got.returncode == 2 and got.stderr.strip() and os.path.exists(folder)
+
+
+def test_a_loop_started_in_a_worktree_that_is_gone_can_be_discarded(repo, did, tmp_path):
+    git(repo, "worktree", "add", "-q", "-b", "linked", str(tmp_path / "linked"))
+    session.set_trust(tmp_path / "linked", True)
+    srv = serve(worker("echo x > new.txt"))
+    try:
+        _, name, folder = started(tmp_path / "linked", "--check", "test -e new.txt", "a goal")
+        git(repo, "worktree", "remove", str(tmp_path / "linked"))
+        assert run(repo, "--discard", name).returncode == 0 and not os.path.exists(folder)
+    finally:
+        srv.close()
+
+
+def test_a_checkout_hook_that_fails_leaves_no_folder(repo):
+    hook = repo / ".git" / "hooks" / "post-checkout"
+    hook.parent.mkdir(exist_ok=True)
+    hook.write_text("#!/bin/sh\nexit 1\n")
+    hook.chmod(0o755)
+    got = run(repo, "--worktree", "--check", "false", "a goal")
+    assert got.returncode == 2 and "hook" in got.stderr
+    assert len(git(repo, "worktree", "list").splitlines()) == 1 and "loop-" not in git(repo, "branch")
+
+
+def test_a_content_filter_is_no_change(repo):
+    git(repo, "config", "filter.up.clean", "tr a-z A-Z")
+    git(repo, "config", "filter.up.smudge", "tr A-Z a-z")
+    (repo / ".gitattributes").write_text("*.dat filter=up\n")
+    (repo / "x.dat").write_text("abc\n")
+    git(repo, "add", ".")
+    git(repo, "commit", "-qm", "filtered")
+    got = run(repo, "--worktree", "--check", "true", "a goal")
+    assert "had nothing to do" in got.stdout and "Changed there" not in got.stdout
+    assert len(git(repo, "worktree", "list").splitlines()) == 1
+
+
+def hook(repo, name, script):
+    path = repo / ".git" / "hooks" / name
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(f"#!/bin/sh\n{script}\n")
+    path.chmod(0o755)
+    return path
+
+
+@pytest.fixture
+def submodule(repo, tmp_path):
+    lib = tmp_path / "lib"
+    lib.mkdir()
+    git(lib, "init", "-q")
+    git(lib, "commit", "-q", "--allow-empty", "-m", "lib")
+    git(repo, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(lib), "sub")
+    git(repo, "commit", "-qm", "sub")
+    return repo / "sub"
+
+
+def test_files_in_a_submodule_s_empty_folder_are_seen(repo, submodule, did):
+    out, name, folder = did("echo x > sub/new.py")
+    assert not_committed(out, "repositories inside it: sub"), out
+    assert loop.changed(loop.load(name)[1]["worktree"]) == ["done.txt", "sub"]
+    assert os.path.exists(f"{folder}/sub/new.py")
+
+
+def test_a_folder_that_could_not_be_removed_is_named(repo, submodule):
+    git(repo, "config", "protocol.file.allow", "always")
+    setup = "git -c protocol.file.allow=always submodule update --init -q"
+    got = run(repo, "--worktree", "--check", setup, "a goal")
+    assert "had nothing to do" in got.stdout and "--discard" in got.stdout, got.stdout + got.stderr
+
+
+def test_a_folder_git_no_longer_lists_is_not_called_removed(repo, did, tmp_path):
+    _, name, folder = did("true")
+    os.rename(folder, tmp_path / "away")
+    git(repo, "worktree", "prune")
+    os.rename(tmp_path / "away", folder)
+    got = run(repo, "--discard", name)
+    assert got.returncode == 2 and "nothing was removed" in got.stderr
+    assert git(repo, "branch", "--list", f"loop-{name}") and os.path.exists(f"{folder}/done.txt")
+
+
+def test_a_failed_checkout_leaves_no_branch(repo):
+    (repo / ".gitattributes").write_text("*.dat filter=f\n")
+    (repo / "x.dat").write_text("x\n")
+    git(repo, "add", ".")
+    git(repo, "commit", "-qm", "filtered")
+    git(repo, "config", "filter.f.smudge", "false")
+    git(repo, "config", "filter.f.required", "true")
+    got = run(repo, "--worktree", "--check", "false", "a goal")
+    assert got.returncode == 2 and "loop-" not in git(repo, "branch")
+
+
+@pytest.mark.parametrize("mark", ["--assume-unchanged", "--skip-worktree"])
+def test_edits_the_loop_hid_from_git_are_committed(repo, did, mark):
+    out, name, _ = did(f"git update-index {mark} a.txt; echo WORK > a.txt")
+    assert "Changed there: a.txt, done.txt" in out and "is committed on" in out, out
+    assert git(repo, "show", f"loop-{name}:a.txt") == "WORK"
+
+
+def slow_files(repo, script):
+    """Git runs *script* for each *.dat file it writes."""
+    git(repo, "config", "filter.slow.smudge", f"sh -c '{script}; cat'")
+    (repo / ".gitattributes").write_text("*.dat filter=slow\n")
+    (repo / "old.dat").write_text("old\n")
+    git(repo, "add", ".")
+    git(repo, "commit", "-qm", "slow")
+
+
+def test_a_loop_stopped_while_its_folder_is_made_leaves_nothing(repo, tmp_path):
+    on = tmp_path / "on"
+    slow_files(repo, f"touch {on}; sleep 5")
+    proc = subprocess.Popen([sys.executable, "-m", "otto", "loop", "--worktree", "--check", "false", "a goal"],
+                            cwd=repo, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
+    try:
+        wait_until(on.exists, what="the checkout")
+        proc.terminate()
+        _, err = proc.communicate(timeout=20)
+        assert proc.returncode == 130 and "Traceback" not in err, err
+        assert len(git(repo, "worktree", "list").splitlines()) == 1 and "loop-" not in git(repo, "branch")
+    finally:
+        proc.kill()
+
+
+def test_a_folder_that_cannot_be_read_is_not_called_unchanged(repo, monkeypatch, capsys):
+    def fail(own):
+        raise loop.WorkbenchError("the filter failed")
+    monkeypatch.setattr(loop, "changed", fail)
+    monkeypatch.chdir(repo)
+    srv = serve(worker("echo x > new.txt"))
+    try:
+        loop.main(repo, goal="a goal", check="test -e new.txt", review=False, most=1, resume=None,
+                  overrides={}, worktree=True)
+        out = capsys.readouterr().out
+        assert "Changed there: Git could not tell: the filter failed" in out, out
+    finally:
+        srv.close()
+
+
+def test_new_files_outside_a_sparse_checkout_are_committed(repo, did):
+    (repo / "in").mkdir()
+    (repo / "in" / "x").write_text("x\n")
+    git(repo, "add", ".")
+    git(repo, "commit", "-qm", "in")
+    git(repo, "sparse-checkout", "set", "in")
+    out, name, _ = did("mkdir -p out; echo x > out/new.txt")
+    assert "is committed on" in out and git(repo, "show", f"loop-{name}:out/new.txt") == "x", out
+
+
+def test_a_discard_that_cannot_finish_removes_nothing(repo, did):
+    _, name, folder = did("git checkout -q --detach; echo x > new.txt")
+    git(repo, "switch", "-q", f"loop-{name}")
+    got = run(repo, "--discard", name)
+    assert got.returncode == 2 and "checked out in" in got.stderr and os.path.exists(f"{folder}/new.txt")
+
+
+def test_a_commit_hook_that_refuses_is_explained_and_the_work_kept(repo, did):
+    hook(repo, "pre-commit", "echo the linter says no >&2; exit 1")
+    out, _, folder = did("echo x > new.txt")
+    assert not_committed(out, "the linter says no"), out
+    assert os.path.exists(f"{folder}/new.txt")
+
+
+@pytest.mark.parametrize("script", ["echo tidy > new.txt", "echo made > made.txt"])
+def test_what_a_commit_hook_leaves_behind_is_not_called_committed(repo, did, script):
+    hook(repo, "pre-commit", script)
+    out, _, _ = did("echo x > new.txt")
+    assert not_committed(out, "probably by a hook: " + script.split()[-1]), out
+
+
+def test_work_git_ignores_is_named_and_not_called_committed(repo, did):
+    (repo / ".gitignore").write_text("lib/\ndone.txt\n")
+    git(repo, "add", ".")
+    git(repo, "commit", "-qm", "ignore")
+    out, _, _ = did("mkdir lib; echo x > lib/core.py")
+    assert "Nothing to merge" in out and "git -C" not in out, out
+    assert "only in the loop's folder: done.txt, lib/" in out
+    out, _, _ = did("mkdir lib; echo x > lib/core.py; echo x > new.txt")
+    assert "is committed on" in out and "only in the loop's folder: done.txt, lib/" in out, out
+
+
+def test_a_loop_can_start_on_a_detached_head(repo, did):
+    git(repo, "checkout", "-q", "--detach")
+    out, name, _ = did("echo x > new.txt")
+    assert "is committed on" in out
+    git(repo, "merge", "-q", f"loop-{name}")
+    assert (repo / "new.txt").exists()
+
+
+def test_ctrl_c_in_the_final_report_still_says_where_the_work_is(repo, monkeypatch, capsys):
+    def stop(own):
+        raise KeyboardInterrupt
+    monkeypatch.setattr(loop, "changed", stop)
+    monkeypatch.chdir(repo)
+    srv = serve(worker("echo x > new.txt"))
+    try:
+        rc = loop.main(repo, goal="a goal", check="test -e new.txt", review=False, most=1, resume=None,
+                       overrides={}, worktree=True)
+        out = capsys.readouterr().out
+        assert rc == 1 and "Its folder: " in out and "--discard" in out and "not all committed" in out, out
+    finally:
+        srv.close()

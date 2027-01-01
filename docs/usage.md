@@ -164,6 +164,7 @@ Or from a shell, where the goal is quoted: `otto loop --check 'make test' 'fix t
 |---|---|
 | `--check 'COMMAND'` | it is done when this exits 0; its output goes to the next attempt when it does not |
 | `--review` | a separate session must also accept the result; what it finds goes to the next attempt |
+| `--worktree` | work on a new branch in [a folder of its own](#a-loop-in-its-own-folder) |
 | `--max N` | attempts at most, 5 by default |
 | `--check-timeout MINUTES` | a check has failed when it takes longer, or leaves something running that still holds its output; 30 by default |
 | `--resume ID` | go on with an earlier loop, on its connection and model (`--model` and `--effort` change the model), for up to `--max` attempts more |
@@ -175,8 +176,23 @@ cannot tell whether an attempt, or a reviewer, changed anything.
 
 A log piped into the folder (`| tee log`) counts as a change there: keep it elsewhere, or in an ignored file.
 
-Every attempt and review is a paid model run with your permissions, in your working folder. Commit first, so that you
-can see and undo what a loop did. Loops are kept in `~/.otto/loops/`, and their sessions are ordinary ones.
+Every attempt and review is a paid model run with your permissions, in your working folder unless you add `--worktree`.
+Commit first, so that you can see and undo what a loop did. Loops are kept in `~/.otto/loops/`, and their sessions are ordinary ones.
+
+#### A loop in its own folder
+
+With `--worktree`, a loop works on a new branch in a folder under `~/.otto/worktrees/`, and you can go on working in
+yours. It starts from your last commit: uncommitted changes and ignored files (installed dependencies, `.env`) are not
+there, so the check may have to install what it needs.
+
+When the loop is done, it commits its work on that branch and prints the command that takes it in: `git merge loop-ID`,
+in your folder, whenever you are ready. Otto does not merge for you. If something could not be committed (a hook refused
+it, say), it tells you so instead and exits with 1. Files Git ignores are not committed; it names them.
+
+`otto loop --discard ID`, or `/loop --discard ID` in a session, removes the folder and the branch, merged or not, with
+anything in them that was not committed.
+
+The folder separates edits, not permissions: a loop can still reach everything you can.
 
 ## What the model is given
 

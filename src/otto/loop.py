@@ -7,15 +7,23 @@ import contextlib
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import time
 import uuid
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
-from otto import inputs, session, usercommands
+from otto import gitflow, inputs, session, usercommands
 from otto.runtime import auth
+from otto.workbench import WorkbenchError, git, git_root, read_git, require
+
+try:
+    import fcntl
+except ImportError:                                    # Windows
+    fcntl = None  # type: ignore[assignment]
 
 ATTEMPTS = 5
 STALLED = 2                                            # attempts in a row that changed no file
@@ -43,8 +51,9 @@ The goal:
 {goal}"""
 
 
+# also what a loop saved by an earlier version may lack
 NEW: dict[str, Any] = {"attempts": 0, "sessions": [], "check_output": "", "findings": "", "base": None, "dirty": [],
-                       "settings": {}}                 # also what a loop saved by an earlier version may lack
+                       "settings": {}, "worktree": None}
 
 
 def folder() -> Path:
@@ -73,7 +82,9 @@ def split_line(line: str) -> tuple[list[str], str]:
     while line.startswith("--"):
         if m := re.match(r"--review(?=\s|$)", line):
             options.append("--review")
-        elif m := re.match(rf"(--(?:max|check-timeout|check|resume))(?:\s+|=)({WORD})", line, re.S):
+        elif m := re.match(r"--worktree(?=\s|$)", line):
+            options.append("--worktree")
+        elif m := re.match(rf"(--(?:max|check-timeout|check|resume|discard))(?:\s+|=)({WORD})", line, re.S):
             options.append(f"{m[1]}={unquote(m[2])}")
         else:
             raise ValueError(f"Cannot read {line.split()[0]} and what follows it. "
@@ -119,12 +130,15 @@ class Loop:
         session._atomic_write_json(self.d / "loop.json", self.state)
 
     def snapshot(self) -> Any:
-        from otto.workbench import WorkbenchError, snapshot
+        from otto.workbench import snapshot
         root = (session.git_root(self.cwd) or self.cwd).resolve()
         try:
             seen = snapshot(root)
         except (WorkbenchError, OSError):              # not a Git repository: a stall cannot be told
             return None
+        if self.state["worktree"]:
+            # shared with the person's folder, where they may commit meanwhile; HEAD is this folder's own
+            seen = {k: v for k, v in seen.items() if k[:2] != (0, "") or k[2] in ("HEAD", "the index")}
         logs = []                                      # `otto loop ... 2> log` in the folder: its own writing
         for fd in (1, 2):
             with contextlib.suppress(OSError):
@@ -139,7 +153,8 @@ class Loop:
     def run_session(self, title: str, task: str) -> tuple[int, str, str]:
         """One new session on *task*: (exit code, status, its last message)."""
         from otto import ui
-        d = session.create(self.cwd, interactive=False, overrides=self.overrides)
+        d = session.create(self.cwd, interactive=False, overrides=self.overrides,
+                           worktree=self.state["worktree"])
         session.set_title(d, title)
         self.state["sessions"].append(d.name)
         self.save()
@@ -170,7 +185,8 @@ class Loop:
     def review(self) -> tuple[bool, str | None]:
         """(accepted, why the loop cannot go on)."""
         from otto.workbench import changes
-        base, dirty = self.state["base"], self.state["dirty"]
+        # the uncommitted changes are in the person's folder: a worktree has none that are not the loop's
+        base, dirty = self.state["base"], [] if self.state["worktree"] else self.state["dirty"]
         since = f"`git diff {base}` and `git status` show what changed since commit {base[:10]}. " if base else ""
         if dirty:
             since += (f"These files already had uncommitted changes before that: {', '.join(dirty)}. Do not reject the "
@@ -200,12 +216,18 @@ class Loop:
 
     def run(self, most: int) -> tuple[int, str]:
         state, idle = self.state, 0
-        trusted = self.overrides.get("project_instructions", session.trust(self.cwd)) is True
+        own = state["worktree"]                        # trusted as the folder it was made from is
+        trusted = self.overrides.get("project_instructions", session.trust(Path(own["project"]) if own else self.cwd)
+                                     ) is True
         from otto import ui
         self.goal = usercommands.expand(self.cwd, state["goal"], project=trusted, taken=ui.COMMANDS) or state["goal"]
         self.say(f"goal: {state['goal']}")             # as it was read, before anything is spent on it
+        if own:
+            self.say(f"working in {self.cwd}, on branch {own['branch']}; ignored files (installed dependencies, .env) "
+                     "are not there")
         if state["dirty"]:
-            self.say("there is uncommitted work here; commit it first to tell it from the loop's")
+            self.say("your uncommitted changes are not in it: it starts from your last commit" if own else
+                     "there is uncommitted work here; commit it first to tell it from the loop's")
         if self.snapshot() is None:
             self.say("Git cannot read this folder: attempts that change nothing, and a reviewer that changes "
                      "something, will go unnoticed")
@@ -246,19 +268,243 @@ class Loop:
         return 1, f"not done after {last} attempts"
 
 
-def main(cwd: Path, *, goal: str, check: str, review: bool, most: int, resume: str | None,
-         overrides: dict[str, Any], like: str | None = None, minutes: float | None = None) -> int:
+@contextlib.contextmanager
+def alone(d: Path) -> Iterator[None]:
+    """One process at a time on a loop: a second resume, or a discard, would pull its files from under it."""
+    with (d / "lock").open("w") as f:
+        if fcntl:
+            try:
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                raise WorkbenchError(f"Loop {d.name} is running. Stop it first.", 409) from None
+        yield
+
+
+def load(name: str) -> tuple[Path, dict[str, Any]]:
+    d = folder() / name
+    if not re.fullmatch(r"[\w-]+", name) or not (d / "loop.json").is_file():
+        raise WorkbenchError(f"No loop {name!r} in {folder()}.", 404)
+    return d, {**NEW, **json.loads((d / "loop.json").read_text(encoding="utf-8"))}
+
+
+def separate(cwd: Path, name: str) -> tuple[Path, dict[str, Any]]:
+    """A worktree for loop *name*: the folder in it that matches *cwd*, and what its end or a discard needs."""
+    root = git_root(cwd)
+    inside = cwd.resolve().relative_to(root).as_posix()
+    try:
+        base = read_git(root, "rev-parse", "--verify", "--quiet", "HEAD").strip()
+        if inside != ".":
+            read_git(root, "rev-parse", "--verify", "--quiet", f"HEAD:{inside}")
+    except WorkbenchError:
+        raise WorkbenchError("--worktree starts from the last commit, and this folder is not in one yet.") from None
+    own = {"project": str(cwd), "branch": f"loop-{name}", "base": base, "into": str(root),
+           "git": str(common_dir(root)), "folder": ""}
+    try:
+        own["folder"] = str(gitflow.new_worktree(cwd, own["branch"], base))
+    except BaseException as exc:                       # a hook of the checkout can fail after the folder was made
+        with contextlib.suppress(WorkbenchError, OSError):
+            for block in read_git(root, "worktree", "list", "--porcelain").split("\n\n"):
+                if f"branch refs/heads/{own['branch']}" in block.splitlines():
+                    own["folder"] = block.split("\n", 1)[0][len("worktree "):]
+                    git(root, "worktree", "remove", "--force", "--force", "--", own["folder"], timeout=120)
+        with contextlib.suppress(WorkbenchError, OSError):       # Git may have removed the folder, but not this
+            git(root, "branch", "-D", "--", own["branch"])
+        if isinstance(exc, WorkbenchError):
+            raise WorkbenchError(f"Git could not make the loop's folder; a hook may have failed.\n\n{exc}") from None
+        raise
+    return Path(own["folder"]) / inside, own
+
+
+def common_dir(root: Path) -> Path:
+    return (root / read_git(root, "rev-parse", "--git-common-dir").strip()).resolve()
+
+
+def check_all(root: Path) -> None:
+    """Have Git look at every file again. The loop's folder began with its own index, so a mark that hides edits
+    (assume-unchanged, skip-worktree) was set in there, and a merge would leave those edits out without a word."""
+    rows = [r for r in read_git(root, "ls-files", "-v", "-z", exact=True).split("\0") if r]
+    for option, names in (("--no-assume-unchanged", [r[2:] for r in rows if r[0].islower()]),
+                          # one that is not there is outside a sparse checkout, not deleted
+                          ("--no-skip-worktree", [r[2:] for r in rows if r[0] in "Ss" and
+                                                  os.path.lexists(root / r[2:])])):
+        for at in range(0, len(names), 200):
+            git(root, "update-index", option, "--", *names[at:at + 200])
+
+
+def changed(own: dict[str, Any]) -> list[str]:
+    """The files that differ from where the loop started, committed or not."""
+    root = Path(own["folder"])
+    check_all(root)
+    # names=[]: with its content filters off, every file that has one (Git LFS) would look changed
+    names = read_git(root, "diff", "--name-only", "--no-ext-diff", "--no-textconv", "-z", own["base"], names=[],
+                     exact=True)
+    names += read_git(root, "ls-files", "--others", "--exclude-standard", "-z", exact=True)
+    found = {*filter(None, names.split("\0")), *unseen(root)}
+    return ["".join(c if c.isprintable() else "?" for c in n) for n in sorted(found)]
+
+
+def links(listing: str) -> dict[str, str]:
+    """The submodules in what ls-tree or ls-files --stage listed: which commit each is at."""
+    rows = (row.partition("\t") for row in listing.split("\0") if row.startswith("160000 "))
+    return {path: next(w for w in info.split() if len(w) >= 40) for info, _, path in rows}
+
+
+def unseen(root: Path) -> list[str]:
+    """Submodule folders with files but no repository: a new worktree has them empty, and Git reports nothing that is
+    written there."""
+    listed = links(read_git(root, "ls-files", "--stage", "-z", exact=True))
+    return [p for p in listed if (root / p).is_dir() and not (root / p / ".git").exists() and any((root / p).iterdir())]
+
+
+def left_behind(root: Path, into: Path, base: str) -> list[str]:
+    """Repositories inside the loop's folder with work a merge would not bring: Git takes in only which commit each is
+    at, and the commit itself would go with the folder."""
+    started = links(read_git(root, "ls-tree", "-r", "-z", base, exact=True))
+    untracked = read_git(root, "ls-files", "--others", "--exclude-standard", "-z", exact=True).split("\0")
+    found = [name for name in untracked if name.endswith("/")]         # listed so only when it is a repository
+    found += unseen(root)
+    for path, commit in links(read_git(root, "ls-files", "--stage", "-z", exact=True)).items():
+        here, there = root / path, into / path
+        try:
+            if (here / ".git").exists():
+                require(not read_git(here, "status", "--porcelain", "--untracked-files=all").strip(), "Not committed.")
+                commit = read_git(here, "rev-parse", "HEAD").strip()
+            if commit != started.get(path):
+                require((there / ".git").exists(), "Not there.")
+                read_git(there, "cat-file", "-e", commit + "^{commit}")
+        except WorkbenchError:
+            found.append(path)
+    return found
+
+
+def some(names: list[str]) -> str:
+    return ", ".join(names[:20]) + (f" and {len(names) - 20} more" if len(names) > 20 else "")
+
+
+def ignored(root: Path) -> list[str]:
+    """What only the loop's folder has, and no commit will: a goal can be met by a file Git ignores."""
+    names = read_git(root, "ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "-z", exact=True)
+    return ["".join(c if c.isprintable() else "?" for c in n) for n in names.split("\0") if n]
+
+
+def commit(name: str, goal: str, own: dict[str, Any]) -> bool:
+    """Commit what a loop that is done left uncommitted, on its own branch: only commits can be merged. False when the
+    branch has nothing new."""
+    root = Path(own["folder"])
+    on = read_git(root, "branch", "--show-current").strip()
+    require(on == own["branch"], f"The folder is on {on or 'no branch'} now.")
+    require(not read_git(root, "ls-files", "--unmerged").strip(), "A merge with conflicts was left there.")
+    nested = left_behind(root, Path(own["into"]), own["base"])
+    require(not nested, f"A merge would not bring what was done in the repositories inside it: {', '.join(nested)}.")
+    if git(root, "status", "--porcelain=v1", "--untracked-files=all").strip():
+        sparse = read_git(root, "config", "--type=bool", "--default=false", "--get", "core.sparseCheckout").strip()
+        git(root, "add", "-A", *(["--sparse"] if sparse == "true" else []), timeout=120)
+        subject = " ".join(goal.split())
+        subject = subject if len(subject) <= 72 else subject[:71] + "…"
+        git(root, "commit", "-m", subject, "-m", f"By otto loop {name}.", timeout=600)           # hooks may run tests
+        left = [row[3:] for row in
+                git(root, "status", "--porcelain=v1", "--untracked-files=all", "--no-renames").splitlines()]
+        require(not left, f"Changed again while it was committed, probably by a hook: {some(left)}.")
+    return read_git(root, "rev-list", "--count", f"{own['base']}..refs/heads/{own['branch']}").strip() != "0"
+
+
+def discard(name: str) -> str:
+    """Remove the loop's folder and branch, merged or not."""
+    d, state = load(name)
+    own = state["worktree"]
+    require(own, f"Loop {name} worked in your own folder: there is nothing to remove.")
+    with alone(d):
+        # not the folder it was started from: that may itself be a worktree which is gone by now
+        repo, root = Path(own["git"]), Path(own["folder"])
+        gone = f"The repository is no longer at {repo}, so nothing was removed. The loop's folder: {root}"
+        require(repo.is_dir(), gone)
+        known = f"worktree {root}" in read_git(repo, "worktree", "list", "--porcelain").splitlines()
+        tip = read_git(repo, "for-each-ref", "--format=%(objectname)", f"refs/heads/{own['branch']}").strip()
+        require(known or tip or not root.exists(), gone)
+        require(known or not root.exists(),
+                f"Git no longer lists {root} as a folder of this repository, so nothing was removed. "
+                "Delete it yourself if you do not need it, then discard again.", 409)
+        for block in read_git(repo, "worktree", "list", "--porcelain").split("\n\n"):
+            where = block.split("\n", 1)[0][len("worktree "):]
+            require(where == str(root) or f"branch refs/heads/{own['branch']}" not in block.splitlines(),
+                    f"{own['branch']} is checked out in {where}, so nothing was removed. Switch that folder to another "
+                    "branch, then discard again.", 409)
+        last = {tip[:12]} if tip else set()
+        if known and root.is_dir():                    # it may have left its branch
+            with contextlib.suppress(WorkbenchError):
+                last.add(read_git(root, "rev-parse", "HEAD").strip()[:12])
+        if known:
+            git(repo, "worktree", "remove", "--force", "--", str(root), timeout=120)
+        if tip:
+            try:
+                git(repo, "branch", "-D", "--", own["branch"])
+            except WorkbenchError as exc:
+                raise WorkbenchError(f"The loop's folder is removed, but its branch {own['branch']} is not (last "
+                                     f"commit: {', '.join(sorted(last))}).\n\n{exc}", 409) from None
+    if not known and not tip:
+        return f"The folder and branch of loop {name} were gone already."
+    return f"Removed the folder and branch of loop {name}. Last commit: {', '.join(sorted(last))}."
+
+
+def discard_unused(own: dict[str, Any]) -> bool:
+    """Nothing was tried: leave no folder behind. Without --force, so Git still refuses if there is something in it."""
+    with contextlib.suppress(WorkbenchError, OSError):
+        git(Path(own["git"]), "worktree", "remove", "--", own["folder"], timeout=120)
+        git(Path(own["git"]), "branch", "-D", "--", own["branch"])
+        return True
+    return False
+
+
+def finish(action: Callable[[str], str], name: str) -> int:
+    try:
+        print(action(name))
+    except (WorkbenchError, OSError) as exc:
+        print(exc, file=sys.stderr)
+        return 2
+    except KeyboardInterrupt:
+        print("Stopped. Run it again to finish.", file=sys.stderr)
+        return 130
+    return 0
+
+
+def main(cwd: Path, *, goal: str, check: str, review: bool, most: int, resume: str | None, overrides: dict[str, Any],
+         like: str | None = None, minutes: float | None = None, worktree: bool = False) -> int:
+    made = None                                        # only what was made here is ever cleaned up
+    try:
+        if resume:
+            d, _ = load(resume)                        # refuses an ID that is a path, before anything is made there
+        else:
+            d = made = folder() / (time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6])
+            d.mkdir(parents=True)
+        with alone(d):
+            return start(cwd, d, goal=goal, check=check, review=review, most=most, resume=resume, overrides=overrides,
+                         like=like, minutes=minutes, worktree=worktree)
+    except (WorkbenchError, OSError) as exc:
+        print(exc, file=sys.stderr)
+        return 2
+    except KeyboardInterrupt:
+        print("Stopped before the loop began.", file=sys.stderr)
+        return 130
+    finally:
+        if made and not (made / "loop.json").exists():             # it did not start
+            with contextlib.suppress(OSError):
+                (made / "lock").unlink(missing_ok=True)
+                made.rmdir()
+                made.parent.rmdir()                    # only when no other loop is in it
+
+
+def start(cwd: Path, d: Path, *, goal: str, check: str, review: bool, most: int, resume: str | None,
+          overrides: dict[str, Any], like: str | None, minutes: float | None, worktree: bool) -> int:
     from rich.console import Console
     err = sys.stderr
     if most < 1 or (minutes is not None and not 0 < minutes <= 10_000):
         print("--max takes a number from 1, --check-timeout minutes above 0.", file=err)
         return 2
     if resume:
-        d = folder() / resume
-        if not re.fullmatch(r"[\w-]+", resume) or not (d / "loop.json").is_file():
-            print(f"No loop {resume!r} in {folder()}.", file=err)
+        d, state = load(resume)
+        if worktree and not state["worktree"]:
+            print("That loop works in your own folder, and stays there.", file=err)
             return 2
-        state = {**NEW, **json.loads((d / "loop.json").read_text(encoding="utf-8"))}
         cwd = Path(state["cwd"])
         if goal or not cwd.is_dir():
             print("A resumed loop keeps its goal; start a new one for another." if goal else f"{cwd} is gone.",
@@ -278,10 +524,8 @@ def main(cwd: Path, *, goal: str, check: str, review: bool, most: int, resume: s
                   "--review, or both." if goal.strip() else "No goal: otto loop --check 'make test' 'what to achieve'.",
                   file=err)
             return 2
-        d = folder() / (time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6])
         state = {**NEW, "goal": goal.strip(), "check": check, "review": review, "cwd": str(cwd), "sessions": []}
         before = ""
-        from otto.workbench import WorkbenchError, read_git
         try:
             state["base"] = read_git(cwd, "rev-parse", "--verify", "--quiet", "HEAD").strip() or None
         except (WorkbenchError, OSError):
@@ -290,7 +534,7 @@ def main(cwd: Path, *, goal: str, check: str, review: bool, most: int, resume: s
             status = read_git(cwd, "status", "--porcelain", "--untracked-files=all")
             dirty = [line[3:] for line in status.splitlines() if line[3:]]
             state["dirty"] = dirty[:30] + ([f"and {len(dirty) - 30} more"] if len(dirty) > 30 else [])
-            if dirty and state["base"]:
+            if dirty and state["base"] and not worktree:
                 before = read_git(cwd, "diff", "--no-ext-diff", "--no-textconv", "--no-color", "HEAD")
         except (WorkbenchError, OSError):
             pass
@@ -306,7 +550,9 @@ def main(cwd: Path, *, goal: str, check: str, review: bool, most: int, resume: s
     # what it resolved to, for a resume: the defaults may be others by then
     overrides = {k: cfg[k] for k in (*ui.CONNECTION_KEYS, *ui.PERMISSION_KEYS) if k in cfg}
     state["settings"] = overrides
-    d.mkdir(parents=True, exist_ok=True)
+    if worktree and not resume:
+        cwd, state["worktree"] = separate(cwd, d.name)
+        state["cwd"], state["base"] = str(cwd), state["worktree"]["base"]
     loop = Loop(cwd, d, state, overrides, Console(stderr=True, highlight=False))
     loop.save()
     if not resume and before:
@@ -317,6 +563,18 @@ def main(cwd: Path, *, goal: str, check: str, review: bool, most: int, resume: s
         rc, result = 130, "stopped by you"
     loop.save()
     print(f"Loop {d.name} {result}.")
+    own, files, unread = state["worktree"], [], ""
+    if own:
+        try:
+            files = changed(own)
+        except (WorkbenchError, OSError) as exc:
+            unread = "Git could not tell: " + (str(exc).strip().splitlines() or ["no reason given"])[0]
+        except KeyboardInterrupt:
+            unread = "not listed, stopped by you"
+        if not rc and not state["sessions"] and not files and not unread and discard_unused(own):
+            return rc
+        print(f"Its folder: {own['folder']} (branch {own['branch']})\n"
+              f"Changed there: {some(files) or unread or 'nothing'}")
     if state["sessions"]:
         print(f"Last session: {state['sessions'][-1]} (otto --resume {state['sessions'][-1]})")
     if (d / "notes.md").is_file():
@@ -325,4 +583,20 @@ def main(cwd: Path, *, goal: str, check: str, review: bool, most: int, resume: s
         for evidence in filter(None, (state["check_output"], state["findings"])):
             print("\n" + evidence)
         print(f"\nGo on: otto loop --resume {d.name}")
+    elif own:
+        try:
+            require(not unread, unread)
+            if commit(d.name, state["goal"], own):
+                print(f"\nIts work is committed on {own['branch']}. Take it into your folder with Git:\n"
+                      f"git -C {shlex.quote(own['into'])} merge {own['branch']}")
+            else:
+                print(f"\nNothing to merge: {own['branch']} has no new commit.")
+            if only := ignored(Path(own["folder"])):
+                print(f"Ignored by Git, so only in the loop's folder: {some(only)}")
+        except (WorkbenchError, OSError, KeyboardInterrupt) as exc:
+            print(f"\nIts work is not all committed, so look in its folder before you merge {own['branch']}:\n"
+                  f"{str(exc).strip() or 'stopped by you'}")
+            rc = 1                                     # done, but a script must not go on to merge the branch
+    if own:
+        print(f"Throw it away: otto loop --discard {d.name}")
     return rc
