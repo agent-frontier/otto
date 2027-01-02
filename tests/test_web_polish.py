@@ -1038,11 +1038,14 @@ def test_a_narrow_settings_window_stacks_what_does_not_fit_side_by_side(page, mo
         .find(c => c.querySelector('b').textContent === 'Gateway');
       const model = row.querySelector('.svc-detail'), state = row.querySelector('.state');
       const cut = (n) => n.scrollWidth > n.clientWidth;
-      return {said: [model.textContent, state.textContent, row.querySelector('button').textContent],
+      const makeDefault = row.querySelector('button.reveal');
+      return {said: [model.textContent, state.textContent, makeDefault.textContent],
+        visible: makeDefault.getBoundingClientRect().width > 0 && !cut(makeDefault),
         cut: [cut(model), cut(state)], dot: getComputedStyle(state, '::before').content,
         below: state.getBoundingClientRect().top >= model.getBoundingClientRect().bottom - 1};
     })()""")
     assert line["said"] == ["GPT-6.1 Sol", "Needs an API key", "Make default"]
+    assert line["visible"]
     # the model is not cut to a letter to keep its state and the button on one line: the state goes below it,
     # without the dot that set the two apart
     assert line["cut"] == [False, False] and line["below"] and line["dot"] == "none"
