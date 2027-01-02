@@ -8060,6 +8060,7 @@ async function openSettings(tab = null, adding = null) {
           retry.type = "button";
           retry.addEventListener("click", load);
           pane.append(retry);
+          if (desktop?.restartService) pane.append(window.freehandWorkbench.restartButton());
         }
         return;
       }

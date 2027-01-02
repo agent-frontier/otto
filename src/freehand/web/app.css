@@ -1621,6 +1621,7 @@ dialog.settings .settings-more > .workbench > h3:first-child, dialog.settings .p
 dialog.settings .workbench > .section-head:first-child { margin-top: 0; }
 dialog.settings .section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 dialog.settings .section-head h3 { margin: 0; }
+dialog.settings .btn + .restart-service { margin: 8px 0 0 8px; }
 dialog.settings .section-tools { display: flex; gap: 6px; margin: 0; }
 dialog.settings p.lede, dialog.settings .workbench p.lede { font-size: var(--text-m); line-height: 1.55;
   color: var(--muted); margin: 12px 4px 0; white-space: normal; }

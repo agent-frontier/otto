@@ -246,6 +246,15 @@
     queueMicrotask(() => { if (active(node)) node.updateCheck(); });
     return node;
   };
+  // This is a desktop action. Neither settings nor diagnostics has to load before it can run.
+  const restartButton = () => button(tr("Restart service…"), async () => {
+    if (await danger("Restart local service?", "Running agent tasks block restart. Local terminals will be "
+      + "closed. Conversations and saved drafts are kept.", "Restart")) {
+      keepDraft(); saveDrafts();
+      await window.freehandStorage.flush();
+      await desktop.restartService();
+    }
+  }, "restart-service");
   const danger = (title, detail, action = "Continue") => confirmDialog(title, detail, action, { danger: true });
   // Settings overlays a still-usable drawer; each surface owns its attached body independently.
   const active = (body) => body.isConnected
@@ -307,8 +316,9 @@
     try {
       await panels[key](body, view.session, options);
     } catch (error) {
-      if (active(body)) body.replaceChildren(text(error.message, "wb-error"),
-        button(tr("Try again"), () => render(key, host, options)));
+      if (!active(body)) return;
+      body.replaceChildren(text(error.message, "wb-error"), button(tr("Try again"), () => render(key, host, options)));
+      if (key === "health" && desktop?.restartService) body.append(restartButton());
     }
   }
   async function open(key = selected) {
@@ -2901,12 +2911,7 @@
         link.click(); setTimeout(() => URL.revokeObjectURL(link.href), 5000);
       })));
       if (desktop?.restartService) help.push(card(tr("Restart the service"), tr("Running turns stop a "
-        + "restart. Terminals close; conversations and drafts are kept."), button(tr("Restart service…"), async () => {
-        if (await danger("Restart local service?", "Running agent tasks block restart. Local terminals will be "
-          + "closed. Conversations and saved drafts are kept.", "Restart")) {
-          keepDraft(); saveDrafts(); await window.freehandStorage.flush(); await desktop.restartService();
-        }
-      })));
+        + "restart. Terminals close; conversations and drafts are kept."), restartButton()));
       if (desktop?.automaticUpdates && !desktop.updateSettings) {
         const enabled = await desktop.automaticUpdates();
         if (!active(body)) return;
@@ -3151,8 +3156,8 @@
     return host;
   }
 
-  window.freehandWorkbench = { open, render, updateControls, refreshUpdate, feedback, editor, resetModels,
-    selected: () => selected, saveCommitDrafts,
+  window.freehandWorkbench = { open, render, restartButton, updateControls, refreshUpdate, feedback, editor,
+    resetModels, selected: () => selected, saveCommitDrafts,
     actions: () => sections.map((s) => ({
       label: label(s[0]), detail: settingsTab[s[0]] ? tr("Settings") : tr("Side panel"),
       run: () => open(s[0]),
