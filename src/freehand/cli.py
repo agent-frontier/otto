@@ -1020,6 +1020,22 @@ def cmd_acp(args: argparse.Namespace) -> int:
     return acp.run(overrides)
 
 
+def _web_server(cwd: Path, port: int, desktop: bool):
+    from freehand import server, session
+    if port or desktop:
+        return server.make_server(cwd, port)
+    # Unsent browser edits live at one origin. Prefer it again, but never require it to be free.
+    path = auth.home() / "web-port"
+    with contextlib.suppress(OSError, ValueError):
+        previous = int(path.read_text(encoding="ascii"))
+        if 1024 <= previous <= 65535:
+            return server.make_server(cwd, previous)
+    httpd, hub = server.make_server(cwd)
+    with contextlib.suppress(OSError):
+        session._atomic_write_json(path, httpd.server_port)
+    return httpd, hub
+
+
 def cmd_web(args: argparse.Namespace) -> int:
     """The interface in a browser window (or, with --json, for the desktop app that starts this)."""
     from freehand import daemon, server
@@ -1033,7 +1049,7 @@ def cmd_web(args: argparse.Namespace) -> int:
             return 1
         return 0
     try:
-        httpd, hub = server.make_server(Path.cwd(), args.port)
+        httpd, hub = _web_server(Path.cwd(), args.port, args.json)
     except OSError as exc:
         print(f"Could not listen on 127.0.0.1:{args.port} ({exc}).", file=sys.stderr)
         return 1

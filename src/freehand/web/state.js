@@ -10,8 +10,30 @@
   let pending = {}, timer = 0, flight = null, sending = null, lastError = "", seq = 0;
   const client = crypto.randomUUID();
   const returns = new Map();  // return ID -> session, retained across failed draft saves
-  const imported = new Set(), received = new Set();
+  const imported = new Set(), received = new Set(), recoveredText = new Set();
   const report = () => window.dispatchEvent(new CustomEvent("freehand-storage", { detail: lastError }));
+  // Keep the last confirmed text only for drafts with local edits. The current text (including
+  // deletion) is already in localStorage. This marker must not itself sync to another browser.
+  const draftsKey = "freehand.drafts", baseKey = "draftBases";
+  function editBases(update) {
+    if (window.freehandDesktop) return;
+    try {
+      const bases = JSON.parse(nativeGet.call(localStorage, baseKey) || "{}");
+      update(bases);
+      if (Object.keys(bases).length) nativeSet.call(localStorage, baseKey, JSON.stringify(bases));
+      else nativeRemove.call(localStorage, baseKey);
+    } catch { /* browser storage can be disabled or full */ }
+  }
+  function confirmDrafts(changes) {
+    editBases((bases) => {
+      const local = JSON.parse(nativeGet.call(localStorage, draftsKey) || "{}");
+      for (const [id, sent] of Object.entries(changes)) {
+        if (!(id in bases)) continue;
+        if ((local[id] ?? null) === sent) delete bases[id];
+        else bases[id] = sent;  // The next keystroke beat this acknowledgement.
+      }
+    });
+  }
   const enqueue = (key, value, old) => {
     if (!known(key) || old === value) return;
     if (dictionary.has(key)) {
@@ -74,6 +96,7 @@
           returns.delete(id);
           try { localStorage.removeItem(`draftReturn:${id}`); } catch { /* storage disabled */ }
         }
+        if (sent === seq && changes[draftsKey]) confirmDrafts(changes[draftsKey]);
         await window.freehandDesktop?.ackUIState?.(changes);
         if (sent === seq) lastError = "";
       } catch (error) {
@@ -93,6 +116,25 @@
     if (flight === request) { flight = null; sending = null; }
     return !lastError;
   }
+  editBases((bases) => {
+    if (!Object.keys(bases).length) return;
+    const local = JSON.parse(nativeGet.call(localStorage, draftsKey) || "{}");
+    const remote = JSON.parse(saved[draftsKey] || "{}");
+    for (const [id, base] of Object.entries(bases)) {
+      const here = local[id] ?? null, there = remote[id] ?? null;
+      if (here === there || (there !== base && !here)) { delete bases[id]; continue; }
+      // Do not silently replace another browser's independent edit, or compare clocks.
+      bases[id] = there;
+      if (!here) delete remote[id];
+      else {
+        recoveredText.add(id);
+        remote[id] = there && there !== base ? `${here}\n\n${there}` : here;
+      }
+    }
+    const merged = JSON.stringify(remote);
+    enqueue(draftsKey, merged, saved[draftsKey]);
+    saved[draftsKey] = values[draftsKey] = merged;
+  });
   try {
     for (let i = 0; i < localStorage.length; i++) {
       const key = localStorage.key(i);
@@ -116,7 +158,15 @@
       const old = values[key] ?? nativeGet.call(this, key);
       values[key] = value;
       enqueue(key, value, old);
-      try { nativeSet.call(this, key, value); } catch { /* server remains the durable copy */ }
+      try {
+        nativeSet.call(this, key, value);
+        if (key === draftsKey && old !== value) editBases((bases) => {
+          const before = JSON.parse(old || "{}"), after = JSON.parse(value);
+          for (const id of Object.keys(pending[key] || {})) {
+            if (before[id] !== after[id] && !(id in bases)) bases[id] = before[id] ?? null;
+          }
+        });
+      } catch { /* server remains the durable copy */ }
     } else nativeSet.call(this, key, value);
   };
   Storage.prototype.removeItem = function(key) {
@@ -141,7 +191,8 @@
     try {
       if (!JSON.parse(localStorage.getItem(`draftReturn:${id}`) || "[]").includes(key)) return false;
       if (imported.has(key)) return true;
-      if (!sid || !received.has(key)) return false;
+      // An offline merge imports only the edited sessions, not the whole draft dictionary.
+      if (!sid || !(received.has(key) || (key === draftsKey && recoveredText.has(sid)))) return false;
       const value = JSON.parse(values[key] || "{}")[sid];
       return value !== undefined && JSON.stringify(value) === JSON.stringify(current);
     } catch { return false; }

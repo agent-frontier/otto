@@ -1877,11 +1877,16 @@ class Handler(BaseHTTPRequestHandler):
         raise ApiError(404, "Not found.")
 
 
+class _WorkbenchServer(ThreadingHTTPServer):
+    # On Windows SO_REUSEADDR lets a second server bind to a port that is still serving another window.
+    allow_reuse_address = os.name != "nt"
+
+
 def make_server(cwd: Path, port: int = 0) -> tuple[ThreadingHTTPServer, Hub]:
     hub = Hub(cwd)
     session.sync_catalog_later()
     handler = type("FreehandHandler", (Handler,), {"hub": hub})
-    httpd = ThreadingHTTPServer(("127.0.0.1", port), handler)
+    httpd = _WorkbenchServer(("127.0.0.1", port), handler)
     httpd.daemon_threads = True
     close = httpd.server_close
     hub.search_index.warm()
