@@ -14,6 +14,7 @@ export default {
   "$1 turns · $2–$3 of $4": "$1 Runden · $2–$3 von $4",
   "Turn $1: $2": "Runde $1: $2",
   "Turns $1–$2: $3": "Runden $1–$2: $3",
+  "Parent folder": "Übergeordneter Ordner",
   "Preview $1": "Vorschau von $1",
   "File actions: $1": "Dateiaktionen: $1",
   "File actions": "Dateiaktionen",
@@ -254,6 +255,7 @@ export default {
       + "authentication for a local server."]:
     "Bei „Automatisch“ wird am offiziellen OpenAI-Endpunkt ChatGPT bevorzugt. Wähle für kompatible "
       + "Dienste „API-Schlüssel“ und für einen lokalen Server „Keine Authentifizierung“.",
+  "No subfolders": "Keine Unterordner",
   "Notify only": "Nur benachrichtigen",
   "Install on quit": "Beim Beenden installieren",
   "Check for updates without downloading them.": "Nach Updates suchen, ohne sie herunterzuladen.",

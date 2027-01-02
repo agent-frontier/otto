@@ -14,6 +14,7 @@ export default {
   "$1 turns · $2–$3 of $4": "$1 tours · $2–$3 sur $4",
   "Turn $1: $2": "Tour $1 : $2",
   "Turns $1–$2: $3": "Tours $1–$2 : $3",
+  "Parent folder": "Dossier parent",
   "Preview $1": "Aperçu de $1",
   "File actions: $1": "Actions du fichier : $1",
   "File actions": "Actions du fichier",
@@ -255,6 +256,7 @@ export default {
     "Le mode automatique privilégie ChatGPT pour le point de terminaison officiel d’OpenAI. "
       + "Utilisez une clé API pour les services compatibles ou désactivez l’authentification pour un "
       + "serveur local.",
+  "No subfolders": "Aucun sous-dossier",
   "Notify only": "Notifier uniquement",
   "Install on quit": "Installer à la fermeture",
   "Check for updates without downloading them.": "Rechercher les mises à jour sans les télécharger.",

@@ -12,6 +12,7 @@ export default {
   "$1 turns · $2–$3 of $4": "$1턴 · 전체 $4턴 중 $2–$3",
   "Turn $1: $2": "$1번째 턴: $2",
   "Turns $1–$2: $3": "$1–$2번째 턴: $3",
+  "Parent folder": "상위 폴더",
   "Preview $1": "$1 미리 보기",
   "File actions: $1": "파일 작업: $1",
   "File actions": "파일 작업",
@@ -223,6 +224,7 @@ export default {
   ["Automatic prefers ChatGPT on OpenAI's own endpoint. Use API key for compatible services, or no "
       + "authentication for a local server."]:
     "자동 모드에서는 OpenAI 공식 엔드포인트에 ChatGPT 인증을 우선 사용합니다. 호환 서비스에는 API 키를 사용하고, 로컬 서버에는 인증 없음을 선택하세요.",
+  "No subfolders": "하위 폴더 없음",
   "Notify only": "알림만",
   "Install on quit": "종료 시 설치",
   "Check for updates without downloading them.": "업데이트를 다운로드하지 않고 확인만 합니다.",

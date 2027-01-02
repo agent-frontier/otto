@@ -18,6 +18,7 @@ import base64
 import binascii
 import csv
 import io
+import heapq
 import hmac
 import json
 import os
@@ -678,6 +679,28 @@ class Hub:
             if len(hits) >= limit:
                 break
         return hits
+
+    def project_folders(self, data: dict[str, Any]) -> dict[str, Any]:
+        """List only child folders. Browsing must not register a project or confer trust."""
+        raw, after = data.get("path", ""), data.get("after", "")
+        if not isinstance(raw, str) or not isinstance(after, str):
+            raise ApiError(400, "Which folder?")
+
+        def is_folder(entry: os.DirEntry) -> bool:
+            # A looping or unreadable link must not hide the folders beside it.
+            try:
+                return entry.is_dir()
+            except OSError:
+                return False
+
+        try:
+            folder = self.folder(raw)
+            # Keep memory and response size bounded even for a large workspace.
+            with os.scandir(folder) as entries:
+                names = heapq.nsmallest(101, (e.name for e in entries if e.name > after and is_folder(e)))
+        except (OSError, ValueError, RuntimeError) as exc:
+            raise ApiError(400, str(exc)) from exc
+        return {"path": str(folder), "parent": str(folder.parent), "folders": names[:100], "more": len(names) > 100}
 
     def list_project(self, raw: Any, listed: bool) -> str:
         """Put a folder on the sidebar's list of projects, or take it off. Its sessions are not touched."""
@@ -1661,6 +1684,8 @@ class Handler(BaseHTTPRequestHandler):
         if parts == ["api", "projects", "rename"]:
             hub.rename_project(data.get("path"), data.get("name"))
             return {"ok": True}
+        if parts == ["api", "projects", "folders"]:
+            return hub.project_folders(data)
         if parts == ["api", "projects"]:
             return {"path": hub.list_project(data.get("path"), not data.get("remove"))}
         if parts == ["api", "additional-directories"]:

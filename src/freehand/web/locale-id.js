@@ -14,6 +14,7 @@ export default {
   "$1 turns · $2–$3 of $4": "$1 giliran · $2–$3 dari $4",
   "Turn $1: $2": "Giliran $1: $2",
   "Turns $1–$2: $3": "Giliran $1–$2: $3",
+  "Parent folder": "Folder induk",
   "Preview $1": "Pratinjau $1",
   "File actions: $1": "Tindakan berkas: $1",
   "File actions": "Tindakan berkas",
@@ -248,6 +249,7 @@ export default {
       + "authentication for a local server."]:
     "Mode otomatis mengutamakan ChatGPT untuk endpoint resmi OpenAI. Gunakan kunci API untuk "
       + "layanan yang kompatibel, atau pilih tanpa autentikasi untuk server lokal.",
+  "No subfolders": "Tidak ada subfolder",
   "Notify only": "Hanya beri tahu",
   "Install on quit": "Instal saat keluar",
   "Check for updates without downloading them.": "Periksa pembaruan tanpa mengunduhnya.",

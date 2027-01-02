@@ -8572,10 +8572,71 @@ const newConversation = () => {
   drawSideButtons();
   return openFolder(null);
 };
+function browseProject() {
+  return openDialog((box, done) => {
+    const form = el("form"), path = el("input"), list = el("div", "choices project-folders");
+    path.type = "text";
+    path.autocomplete = "off";
+    path.spellcheck = false;
+    path.setAttribute("aria-label", freehandI18n.tr("Folder"));
+    const action = (label, run, cls = "btn") => {
+      const button = el("button", cls, label);
+      button.type = "button";
+      button.addEventListener("click", run);
+      return button;
+    };
+    const add = el("button", "btn ink", "Add"), row = el("div", "row"), address = el("div", "row");
+    let request = 0;
+    async function load(folder, after = "") {
+      const id = ++request;
+      path.value = folder;
+      add.disabled = true;
+      list.replaceChildren(el("p", "", "Loading…"));
+      try {
+        const data = await api("/api/projects/folders", { path: folder, after });
+        if (request !== id) return;
+        path.value = data.path;
+        if (document.activeElement === box) path.select();
+        path.scrollLeft = path.scrollWidth;
+        list.replaceChildren();
+        if (data.parent !== data.path) {
+          const up = action("↑  ..", () => load(data.parent), "project-parent");
+          up.setAttribute("aria-label", freehandI18n.tr("Parent folder"));
+          up.title = data.parent;
+          list.append(up);
+        }
+        for (const name of data.folders) {
+          const child = action("", () => load(joinPath(data.path, name)), "project-child");
+          child.append(icon("folder"), el("span", "raw", name));
+          list.append(child);
+        }
+        if (!data.folders.length) list.append(el("p", "lede", "No subfolders"));
+        if (data.more) list.append(action("More…", () => load(data.path, data.folders.at(-1)), "more-folders"));
+        list.scrollTop = 0;
+        add.disabled = false;
+      } catch (error) {
+        if (request === id) list.replaceChildren(el("p", "warn", error.message));
+      }
+    }
+    path.addEventListener("input", () => {
+      // Typing a path supersedes any pending navigation, including its error.
+      request++;
+      list.replaceChildren();
+      add.disabled = !path.value.trim();
+    });
+    address.append(path, action("Open", () => load(path.value.trim())));
+    row.append(action("Cancel", () => done(null)), add);
+    form.append(el("h2", "", "Add a project"), address, list, row);
+    form.addEventListener("submit", event => {
+      event.preventDefault();
+      if (!add.disabled) done(path.value);
+    });
+    box.append(form);
+    load(view.cwd || "");
+  });
+}
 const addProject = guard(async (folder) => {
-  const picked = folder || (desktop ? await desktop.pickFolder()
-    : await askText("Add a project", "A folder on this machine to work in, as a path.", view.cwd || "",
-                    { action: "Add" }));
+  const picked = folder || (desktop ? await desktop.pickFolder() : await browseProject());
   if (!picked) return;
   await openFolder((await api("/api/projects", { path: picked })).path);
 });

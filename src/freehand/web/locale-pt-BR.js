@@ -14,6 +14,7 @@ export default {
   "$1 turns · $2–$3 of $4": "$1 turnos · $2–$3 de $4",
   "Turn $1: $2": "Turno $1: $2",
   "Turns $1–$2: $3": "Turnos $1–$2: $3",
+  "Parent folder": "Pasta pai",
   "Preview $1": "Visualizar $1",
   "File actions: $1": "Ações do arquivo: $1",
   "File actions": "Ações do arquivo",
@@ -249,6 +250,7 @@ export default {
       + "authentication for a local server."]:
     "O modo automático dá preferência ao ChatGPT no endpoint da própria OpenAI. Use uma chave de "
       + "API para serviços compatíveis ou dispense a autenticação para um servidor local.",
+  "No subfolders": "Nenhuma subpasta",
   "Notify only": "Apenas avisar",
   "Install on quit": "Instalar ao sair",
   "Check for updates without downloading them.": "Verificar se há atualizações sem baixá-las.",

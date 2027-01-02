@@ -13,6 +13,7 @@ export default {
   "$1 turns · $2–$3 of $4": "$1 tur · $2–$3 / $4",
   "Turn $1: $2": "Tur $1: $2",
   "Turns $1–$2: $3": "Tur $1–$2: $3",
+  "Parent folder": "Üst klasör",
   "Preview $1": "$1 önizlemesi",
   "File actions: $1": "Dosya işlemleri: $1",
   "File actions": "Dosya işlemleri",
@@ -244,6 +245,7 @@ export default {
       + "authentication for a local server."]:
     "Otomatik mod, OpenAI’ın kendi uç noktasında ChatGPT’yi tercih eder. Uyumlu hizmetler için API "
       + "anahtarı kullanın. Yerel sunucular için kimlik doğrulamayı kapatın.",
+  "No subfolders": "Alt klasör yok",
   "Notify only": "Yalnızca bildir",
   "Install on quit": "Çıkışta yükle",
   "Check for updates without downloading them.": "Güncellemeleri indirmeden denetle.",

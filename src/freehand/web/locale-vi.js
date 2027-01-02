@@ -13,6 +13,7 @@ export default {
   "$1 turns · $2–$3 of $4": "$1 lượt · $2–$3 trên $4",
   "Turn $1: $2": "Lượt $1: $2",
   "Turns $1–$2: $3": "Lượt $1–$2: $3",
+  "Parent folder": "Thư mục cha",
   "Preview $1": "Xem trước $1",
   "File actions: $1": "Thao tác với tệp: $1",
   "File actions": "Thao tác với tệp",
@@ -249,6 +250,7 @@ export default {
       + "authentication for a local server."]:
     "Chế độ tự động ưu tiên ChatGPT khi dùng điểm cuối của chính OpenAI. Dùng khóa API cho các dịch "
       + "vụ tương thích hoặc chọn không xác thực cho máy chủ cục bộ.",
+  "No subfolders": "Không có thư mục con",
   "Notify only": "Chỉ thông báo",
   "Install on quit": "Cài đặt khi thoát",
   "Check for updates without downloading them.": "Kiểm tra bản cập nhật mà không tải xuống.",

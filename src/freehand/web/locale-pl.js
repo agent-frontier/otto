@@ -13,6 +13,7 @@ export default {
   "$1 turns · $2–$3 of $4": "Liczba tur: $1 · $2–$3 z $4",
   "Turn $1: $2": "Tura $1: $2",
   "Turns $1–$2: $3": "Tury $1–$2: $3",
+  "Parent folder": "Folder nadrzędny",
   "Preview $1": "Podgląd: $1",
   "File actions: $1": "Akcje pliku: $1",
   "File actions": "Akcje pliku",
@@ -248,6 +249,7 @@ export default {
     "W trybie automatycznym dla oficjalnego punktu końcowego OpenAI preferowane jest logowanie "
       + "przez ChatGPT. W przypadku zgodnych usług użyj klucza API, a w przypadku serwera lokalnego "
       + "wybierz brak uwierzytelniania.",
+  "No subfolders": "Brak podfolderów",
   "Notify only": "Tylko powiadom",
   "Install on quit": "Zainstaluj przy wyjściu",
   "Check for updates without downloading them.": "Sprawdzaj aktualizacje bez pobierania.",

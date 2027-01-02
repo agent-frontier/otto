@@ -323,7 +323,9 @@ See also the [interface controls guide](web-ui.md) for previews, code wrapping a
   with ChatGPT or save an API key), Context, MCP servers (add, check, remove), Skills, Usage, Workspaces, Trash,
   Advanced (the defaults new conversations start with) and About.
 - **Projects.** The sidebar lists the folders you have worked in, each with its sessions. `+` beside "Projects"
-  adds a folder; `+` beside a project starts a session in it; its menu takes it off the list (the sessions stay,
+  adds a folder. In a browser, navigate folders on the machine running Freehand or paste a path. **Open** browses
+  a path; **Add** or Enter selects it. Desktop uses the system folder picker.
+  `+` beside a project starts a session in it; its menu takes it off the list (the sessions stay,
   and working there again brings it back). "New conversation" starts one in the project you are in.
 - **Sessions.** Search (the magnifier, across Conversations and Projects; it finds projects by name too), rename
   (F2, or Enter on the title), pin to the top, archive (off the list; the Conversations or project menu lists them,

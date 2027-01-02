@@ -18,6 +18,7 @@ export default {
   "$1 turns · $2–$3 of $4": "$1 輪 · 第 $2–$3 輪，共 $4 輪",
   "Turn $1: $2": "第 $1 輪：$2",
   "Turns $1–$2: $3": "第 $1–$2 輪：$3",
+  "Parent folder": "上層資料夾",
   "Preview $1": "預覽 $1",
   "File actions: $1": "檔案操作：$1",
   "File actions": "檔案操作",
@@ -222,6 +223,7 @@ export default {
   ["Automatic prefers ChatGPT on OpenAI's own endpoint. Use API key for compatible services, or no "
       + "authentication for a local server."]:
     "自動模式在 OpenAI 官方介面優先使用 ChatGPT 登入；相容服務選擇 API 金鑰，本機服務可選擇無需認證。",
+  "No subfolders": "沒有子資料夾",
   "Notify only": "僅通知",
   "Install on quit": "結束時安裝",
   "Check for updates without downloading them.": "只檢查更新，不自動下載。",

@@ -1016,6 +1016,8 @@ dialog .choices button, .setup .choices button { text-align: left; padding: 8px 
                                                  border-radius: var(--radius-m); font-weight: 500; }
 dialog .choices button:hover, .setup .choices button:hover { background: var(--hover); }
 .choices button small { display: block; color: var(--muted); font-size: var(--text-s); font-weight: 400; }
+dialog .project-folders button { display: flex; align-items: center; gap: 8px; overflow-wrap: anywhere; }
+dialog .project-folders .i { color: var(--muted); flex: none; }
 dialog .choices button.current { border-color: var(--violet); }
 dialog input[type="text"], dialog input[type="password"], dialog input[type="search"], dialog textarea, .field input {
   width: 100%; background: var(--bg); border: 1px solid var(--hair); border-radius: var(--radius-m); padding: 7px 10px;

@@ -530,6 +530,8 @@
     "Fit to window": "适应窗口",
     "Flush drafts": "立即保存草稿",
     "Folder": "文件夹",
+    "Parent folder": "上级文件夹",
+    "No subfolders": "没有子文件夹",
     "Folder actions": "文件夹操作",
     "Folders": "目录",
     "Folders Freehand made so a conversation could work apart from your checkout.": "Freehand 为会话单独创建的工作目录，与你的检出互不干扰。",
